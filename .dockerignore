@@ -1,3 +1,7 @@
+.git/
+.venv/
+venv/
+.env
 tests/
 pytest.ini
 README.md
