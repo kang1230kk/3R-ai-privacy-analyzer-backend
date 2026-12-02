@@ -123,6 +123,16 @@ def test_generic_csv_arbitrary_schema_and_bytes_stream():
             {"group_by": "unknown_group"},
             "not found",
         ),
+        (
+            "cat,val\na,1\nb,inf\nc,3\nd,4\ne,5\n",
+            {},
+            "infinite",
+        ),
+        (
+            "cat,val\na,1\nb,-inf\nc,3\nd,4\ne,5\n",
+            {},
+            "infinite",
+        ),
     ],
 )
 def test_invalid_inputs_raise_value_error(tmp_path, content, kwargs, match_text):
@@ -132,3 +142,27 @@ def test_invalid_inputs_raise_value_error(tmp_path, content, kwargs, match_text)
 
     with pytest.raises(ValueError, match=match_text):
         analyze_private_csv(bad_path, **kwargs)
+
+
+def test_all_missing_numeric_column_preserves_none(tmp_path):
+    """All-missing numeric columns report None rather than zero and do not crash."""
+    csv_path = tmp_path / "all_nan.csv"
+    csv_path.write_text(
+        "group,valid_num,all_missing\n"
+        "A,10,\n"
+        "A,20,\n"
+        "B,30,\n"
+        "B,40,\n"
+        "B,50,\n",
+        encoding="utf-8",
+    )
+
+    result = analyze_private_csv(csv_path)
+
+    missing_summary = result["numeric_summary"]["all_missing"]
+    assert missing_summary["count"] == 0
+    assert missing_summary["missing_count"] == 5
+    assert missing_summary["mean"] is None
+    assert missing_summary["std"] is None
+    assert missing_summary["median"] is None
+    assert result["linear_regression"] is None
