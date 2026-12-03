@@ -1,6 +1,6 @@
 # 3R AI Privacy Analyzer (Backend)
 
-A privacy-preserving CSV statistical analysis package, CLI, and gateway designed so external AI CLI tools (Claude, Codex, Gemini CLI) can assist with modeling and interpretation **without ever seeing raw data rows, fitted values, or residuals**.
+A privacy-preserving CSV statistical analysis package, CLI, and FastAPI gateway designed so external AI CLI tools (Claude, Codex, Gemini CLI) can assist with modeling and interpretation **without ever seeing raw data rows, fitted values, or residuals**.
 
 ## Group Members
 
@@ -10,8 +10,9 @@ A privacy-preserving CSV statistical analysis package, CLI, and gateway designed
 ## Repositories & Links
 
 - **Backend repo:** https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend
-- **Frontend repo:** https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend
-- **Docker Hub image:** `st112024801/ai_privacy_analyzer` (added in release step)
+- **Frontend repo:** https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend (pinned release: `v1.0.0`)
+- **Docker Hub image:** `st112024801/ai_privacy_analyzer`
+- **PR #1 (Core Engine, CLI, Tests, CI):** https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/1 (merged at `0b27f29`)
 
 ## Use Case & Data Source
 
@@ -40,6 +41,32 @@ ai_privacy_analyzer --input tests/data/insurance_sample.csv
 ```
 
 Copy `.env.example` to `.env` if overriding local environment settings (never commit `.env`).
+
+## FastAPI Service & Swagger UI
+
+```bash
+uvicorn ai_privacy_analyzer.api:app --port 8000
+```
+
+- `GET /health` -> `{"status": "ok"}`
+- `POST /predict` -> accepts uploaded CSV (`file`) plus optional `target` and `group_by` query parameters; returns HTTP `422` on invalid input.
+- Interactive Swagger UI: `http://127.0.0.1:8000/docs`
+
+## Docker & Docker Compose
+
+Run the CLI directly from the Docker image:
+
+```bash
+docker run --rm -v "$PWD/tests/data:/data" st112024801/ai_privacy_analyzer:0.2.0 --input /data/insurance_sample.csv
+```
+
+Start both backend (`http://127.0.0.1:8000`) and frontend (`http://127.0.0.1:8501`) with one command:
+
+```bash
+docker compose up --build
+```
+
+Inside the Compose network, the frontend container calls the backend via `BACKEND_URL=http://backend:8000`.
 
 ## Running Tests & Quality Checks
 

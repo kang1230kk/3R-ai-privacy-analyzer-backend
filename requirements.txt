@@ -4,15 +4,56 @@
 #
 #    pip-compile --output-file=requirements.txt --strip-extras setup.cfg
 #
+annotated-doc==0.0.7
+    # via fastapi
+annotated-types==0.8.0
+    # via pydantic
+anyio==4.16.0
+    # via
+    #   fastapi
+    #   starlette
 click==8.5.1
+    # via
+    #   ai_privacy_analyzer (setup.cfg)
+    #   uvicorn
+fastapi==0.165.0
     # via ai_privacy_analyzer (setup.cfg)
+h11==0.16.0
+    # via uvicorn
+idna==3.20
+    # via anyio
 numpy==2.5.5
     # via
     #   ai_privacy_analyzer (setup.cfg)
     #   pandas
+opentelemetry-api==1.45.3
+    # via fastapi
 pandas==3.1.2
     # via ai_privacy_analyzer (setup.cfg)
+pydantic==2.14.4
+    # via fastapi
+pydantic-core==2.50.5
+    # via pydantic
 python-dateutil==4.0.0
     # via pandas
+python-multipart==0.0.34
+    # via ai_privacy_analyzer (setup.cfg)
+starlette==1.10.0
+    # via fastapi
+typing-extensions==4.16.0
+    # via
+    #   anyio
+    #   fastapi
+    #   opentelemetry-api
+    #   pydantic
+    #   pydantic-core
+    #   starlette
+    #   typing-inspection
+typing-inspection==0.4.5
+    # via
+    #   fastapi
+    #   pydantic
 tzdata==2026.6
     # via python-dateutil
+uvicorn==0.55.0
+    # via ai_privacy_analyzer (setup.cfg)
