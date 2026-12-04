@@ -136,3 +136,38 @@ def test_execute_custom_code_pipeline_and_repr_builtin():
     )
     assert res_err["step_error"] is not None
     assert "KeyError" in res_err["step_error"]["error"]
+
+
+def test_execute_captures_matplotlib_and_seaborn_images():
+    """Plotting commands using plt/sns/pandas capture base64 PNG charts cleanly."""
+    csv_num = b"x,y,grp\n1,2,a\n2,4,a\n3,6,b\n4,8,b\n5,10,b\n"
+    res_pair = execute_data_command(
+        io.BytesIO(csv_num),
+        pipeline=[],
+        code="sns.pairplot(df[['x', 'y']])",
+    )
+    ex1 = res_pair["execution"]
+    assert ex1["ok"] is True
+    assert ex1["result_type"] == "image"
+    assert len(ex1["images"]) == 1
+    assert len(ex1["images"][0]) > 500
+
+    res_scatter = execute_data_command(
+        io.BytesIO(csv_num),
+        pipeline=[],
+        code="pd.plotting.scatter_matrix(df[['x', 'y']]); plt.show()",
+    )
+    ex2 = res_scatter["execution"]
+    assert ex2["ok"] is True
+    assert ex2["result_type"] == "image"
+    assert len(ex2["images"]) == 1
+
+    res_combo = execute_data_command(
+        io.BytesIO(csv_num),
+        pipeline=[],
+        code="plt.figure(); plt.hist(df['x']); result = df[['x', 'y']].describe()",
+    )
+    ex3 = res_combo["execution"]
+    assert ex3["ok"] is True
+    assert ex3["result_type"] == "table"
+    assert len(ex3["images"]) == 1
