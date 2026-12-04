@@ -11,10 +11,13 @@ services:
       retries: 12
 
   frontend:
-    build: https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend.git#v5.2.2
+    build: https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend.git#v5.3.2
     environment:
       BACKEND_URL: http://backend:8000
       AI_BRIDGE_URL: ${AI_BRIDGE_URL:-http://host.docker.internal:8090}
+      SESSIONS_DIR: /app/.sessions
+    volumes:
+      - ./.sessions:/app/.sessions
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
