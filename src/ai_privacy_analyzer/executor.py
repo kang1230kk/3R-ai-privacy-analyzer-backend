@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import ast
+import base64
 import builtins
 import contextlib
 import io
 import math
+import threading
 from pathlib import Path
 from typing import IO, Any
 
+import matplotlib
 import numpy as np
 import pandas as pd
 
@@ -85,6 +88,41 @@ FORBIDDEN_NAMES = {
     "type",
 }
 
+PLOT_LOCK = threading.Lock()
+
+
+def _plotting_modules() -> tuple[Any, Any]:
+    """Return headless matplotlib.pyplot and seaborn configured for PNG capture."""
+    matplotlib.use("Agg")
+    import seaborn as sns  # pylint: disable=import-outside-toplevel
+    from matplotlib import pyplot as plt  # pylint: disable=import-outside-toplevel
+
+    plt.rcParams["axes.unicode_minus"] = False
+    return plt, sns
+
+
+def _capture_figures(plt: Any) -> list[str]:
+    """Render all open matplotlib figures into base64-encoded PNG strings."""
+    images: list[str] = []
+    for fig_num in plt.get_fignums():
+        fig = plt.figure(fig_num)
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
+        images.append(base64.b64encode(buf.getvalue()).decode("ascii"))
+    return images
+
+
+def _is_plot_object(value: Any) -> bool:
+    """Detect matplotlib/seaborn return objects so charts render without raw repr."""
+    mod = type(value).__module__ or ""
+    if mod.startswith(("matplotlib", "seaborn")):
+        return True
+    if isinstance(value, np.ndarray) and value.size > 0:
+        return (type(value.flat[0]).__module__ or "").startswith("matplotlib")
+    if isinstance(value, list) and value:
+        return (type(value[0]).__module__ or "").startswith("matplotlib")
+    return False
+
 
 def _validate_ast(tree: ast.AST) -> None:
     """Reject imports, private/dunder attributes, and dangerous builtin calls."""
@@ -143,9 +181,14 @@ def _frame_to_table(frame: pd.DataFrame, max_rows: int) -> dict[str, Any]:
 
 
 def _format_execution_result(
-    value: Any, stdout_text: str, code: str, max_rows: int
+    value: Any,
+    stdout_text: str,
+    code: str,
+    max_rows: int,
+    images: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Convert Python execution output into a structured response payload."""
+    """Convert Python execution output (tables, text, charts) into a JSON payload."""
+    img_list = list(images or [])
     base: dict[str, Any] = {
         "ok": True,
         "code": code,
@@ -155,6 +198,7 @@ def _format_execution_result(
         "rows": [],
         "shape": None,
         "text": "",
+        "images": img_list,
         "error": None,
     }
     if isinstance(value, pd.Series):
@@ -169,15 +213,17 @@ def _format_execution_result(
                 "shape": [int(value.shape[0]), int(value.shape[1])],
             }
         )
-    elif value is not None:
+    elif value is not None and not (img_list and _is_plot_object(value)):
         base.update({"result_type": "text", "text": str(value)})
+    elif img_list:
+        base["result_type"] = "image"
     return base
 
 
 def _run_user_code(
     cleaned_df: pd.DataFrame, code: str, max_rows: int
 ) -> dict[str, Any]:
-    """Parse, validate, and execute restricted pandas code against cleaned_df."""
+    """Parse, validate, and execute restricted pandas/plotting code on cleaned_df."""
     stripped = code.strip()
     try:
         tree = ast.parse(stripped, mode="exec")
@@ -191,6 +237,7 @@ def _run_user_code(
             "rows": [],
             "shape": None,
             "text": "",
+            "images": [],
             "error": f"SyntaxError: {error}",
         }
 
@@ -205,34 +252,43 @@ def _run_user_code(
         ast.fix_missing_locations(tree)
 
     compiled = compile(tree, "<blind_command>", "exec")
+    plt, sns = _plotting_modules()
     namespace: dict[str, Any] = {
         "__builtins__": SAFE_BUILTINS,
         "df": cleaned_df.copy(),
         "pd": pd,
         "np": np,
+        "plt": plt,
+        "sns": sns,
     }
     stdout_buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(stdout_buf):
-            exec(compiled, namespace, namespace)  # pylint: disable=exec-used
-    except Exception as error:  # pylint: disable=broad-exception-caught
-        return {
-            "ok": False,
-            "code": stripped,
-            "stdout": stdout_buf.getvalue().strip(),
-            "result_type": "none",
-            "columns": [],
-            "rows": [],
-            "shape": None,
-            "text": "",
-            "error": f"{type(error).__name__}: {error}",
-        }
+    with PLOT_LOCK:
+        plt.close("all")
+        try:
+            with contextlib.redirect_stdout(stdout_buf):
+                exec(compiled, namespace, namespace)  # pylint: disable=exec-used
+            images = _capture_figures(plt)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            return {
+                "ok": False,
+                "code": stripped,
+                "stdout": stdout_buf.getvalue().strip(),
+                "result_type": "none",
+                "columns": [],
+                "rows": [],
+                "shape": None,
+                "text": "",
+                "images": [],
+                "error": f"{type(error).__name__}: {error}",
+            }
+        finally:
+            plt.close("all")
 
     value = (
         namespace["result"] if "result" in namespace else namespace.get("_last_expr")
     )
     return _format_execution_result(
-        value, stdout_buf.getvalue().strip(), stripped, max_rows
+        value, stdout_buf.getvalue().strip(), stripped, max_rows, images=images
     )
 
 

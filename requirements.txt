@@ -16,27 +16,54 @@ click==8.5.1
     # via
     #   ai_privacy_analyzer (setup.cfg)
     #   uvicorn
+contourpy==1.4.0
+    # via matplotlib
+cycler==0.12.1
+    # via matplotlib
 fastapi==0.165.0
     # via ai_privacy_analyzer (setup.cfg)
+fonttools==4.69.1
+    # via matplotlib
 h11==0.16.0
     # via uvicorn
 idna==3.20
     # via anyio
+kiwisolver==1.5.1
+    # via matplotlib
+matplotlib==3.11.2
+    # via
+    #   ai_privacy_analyzer (setup.cfg)
+    #   seaborn
 numpy==2.5.5
     # via
     #   ai_privacy_analyzer (setup.cfg)
+    #   contourpy
+    #   matplotlib
     #   pandas
+    #   seaborn
 opentelemetry-api==1.45.3
     # via fastapi
+packaging==26.4
+    # via matplotlib
 pandas==3.1.2
-    # via ai_privacy_analyzer (setup.cfg)
+    # via
+    #   ai_privacy_analyzer (setup.cfg)
+    #   seaborn
+pillow==13.0.0
+    # via matplotlib
 pydantic==2.14.4
     # via fastapi
 pydantic-core==2.50.5
     # via pydantic
+pyparsing==3.3.3
+    # via matplotlib
 python-dateutil==4.0.0
-    # via pandas
+    # via
+    #   matplotlib
+    #   pandas
 python-multipart==0.0.34
+    # via ai_privacy_analyzer (setup.cfg)
+seaborn==0.13.2
     # via ai_privacy_analyzer (setup.cfg)
 starlette==1.10.0
     # via fastapi
