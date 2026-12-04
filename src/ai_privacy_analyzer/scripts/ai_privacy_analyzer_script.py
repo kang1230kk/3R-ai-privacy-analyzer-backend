@@ -4,7 +4,7 @@ import json
 
 import click
 
-from ai_privacy_analyzer.ai_privacy_analyzer import analyze_private_csv
+from ai_privacy_analyzer import CleaningConfig, clean_private_csv
 
 
 @click.command()
@@ -13,24 +13,50 @@ from ai_privacy_analyzer.ai_privacy_analyzer import analyze_private_csv
     "input_path",
     required=True,
     type=click.Path(exists=True, dir_okay=False),
-    help="Path to the CSV file to analyze without exposing raw rows.",
+    help="Path to the CSV file to clean without exposing raw rows.",
+)
+@click.option(
+    "--drop-duplicates/--no-drop-duplicates",
+    default=True,
+    show_default=True,
+    help="Remove exact duplicate rows.",
+)
+@click.option(
+    "--max-missing-ratio",
+    default=0.5,
+    show_default=True,
+    type=float,
+    help="Maximum fraction of missing columns allowed per row (0.0 to 1.0).",
+)
+@click.option(
+    "--iqr-multiplier",
+    default=1.5,
+    show_default=True,
+    type=float,
+    help="IQR multiplier used to filter extreme values on the target column.",
+)
+@click.option(
+    "--min-value",
+    default=None,
+    type=float,
+    help="Optional lower bound on the target column.",
+)
+@click.option(
+    "--max-value",
+    default=None,
+    type=float,
+    help="Optional upper bound on the target column.",
 )
 @click.option(
     "--target",
     default=None,
     help="Optional numeric target column name (defaults to last numeric column).",
 )
-@click.option(
-    "--group-by",
-    "group_by",
-    default=None,
-    help="Optional categorical column name for grouped summary.",
-)
 @click.version_option()
-def ai_privacy_analyzer_cli(input_path, target, group_by):
-    """Run privacy-preserving CSV analysis and print deterministic JSON."""
+def ai_privacy_analyzer_cli(input_path, **kwargs):
+    """Run deterministic CSV cleaning and print privacy-safe JSON."""
     try:
-        result = analyze_private_csv(input_path, target=target, group_by=group_by)
+        result = clean_private_csv(input_path, config=CleaningConfig(**kwargs))
     except ValueError as error:
         raise click.ClickException(str(error)) from error
     click.echo(json.dumps(result, indent=2, sort_keys=True))
