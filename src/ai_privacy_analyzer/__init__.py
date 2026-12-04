@@ -4,8 +4,15 @@ from ai_privacy_analyzer.ai_privacy_analyzer import (
     CleaningConfig,
     clean_private_csv,
     get_parameter_schema,
+    get_step_catalog,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
-__all__ = ["__version__", "CleaningConfig", "clean_private_csv", "get_parameter_schema"]
+__all__ = [
+    "__version__",
+    "CleaningConfig",
+    "clean_private_csv",
+    "get_parameter_schema",
+    "get_step_catalog",
+]
