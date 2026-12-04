@@ -84,3 +84,55 @@ def test_execute_handles_syntax_and_runtime_errors():
     )
     assert bad_col["execution"]["ok"] is False
     assert "KeyError" in bad_col["execution"]["error"]
+
+
+def test_execute_custom_code_pipeline_and_repr_builtin():
+    """custom_code steps can freely drop columns, filter rows, and use repr()."""
+    csv_wide = (
+        b"dept,val,mostly_na\n"
+        b" A ,10,\n"
+        b" A ,20,\n"
+        b" B ,30,\n"
+        b" B ,40,\n"
+        b" C ,50,\n"
+    )
+    res = execute_data_command(
+        io.BytesIO(csv_wide),
+        pipeline=[
+            {
+                "op": "custom_code",
+                "title": "刪除缺失超過 8 成的變數",
+                "description": "移除 NA 比例高於 80% 的欄位。",
+                "code": "df = df.loc[:, df.isna().mean() <= 0.8]",
+            },
+            {
+                "op": "trim_whitespace",
+                "title": "清除文字空白",
+                "description": "去掉前後空白。",
+            },
+        ],
+        code="result = [repr(c) for c in df.columns]",
+    )
+    assert res["step_error"] is None
+    assert res["cleaned_preview"]["columns"] == ["dept", "val"]
+    steps = res["analysis"]["flowchart_steps"]
+    assert len(steps) == 3
+    assert steps[1]["cols_before"] == 3 and steps[1]["cols_after"] == 2
+    assert steps[1]["description"] == "移除 NA 比例高於 80% 的欄位。"
+    assert "df.isna().mean()" in steps[1]["code"]
+    assert res["execution"]["ok"] is True
+    assert "'dept'" in res["execution"]["text"]
+
+    res_err = execute_data_command(
+        io.BytesIO(csv_wide),
+        pipeline=[
+            {
+                "op": "custom_code",
+                "title": "壞步驟",
+                "description": "測試錯誤回報",
+                "code": "df = df.drop(columns=['not_found'])",
+            }
+        ],
+    )
+    assert res_err["step_error"] is not None
+    assert "KeyError" in res_err["step_error"]["error"]
