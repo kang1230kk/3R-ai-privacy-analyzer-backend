@@ -9,4 +9,5 @@ tmp/
 venv/
 .venv/
 .env
+.sessions/
 data/*.local.*
