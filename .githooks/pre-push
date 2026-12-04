@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 1. Block direct pushes to main (must go through feature branch + PR + review).
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "ERROR: Direct push to 'main' is blocked by .githooks/pre-push."
+    echo "Push to a feature branch and open a Pull Request instead."
+    exit 1
+  fi
+done
+
+# 2. Enforce full course quality checks before any branch/tag push leaves the machine.
+echo "Running pre-push verification..."
+if [ -x ".venv/bin/python" ]; then
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    PATH="$PWD/.venv/bin:$PATH" make test-all
+  else
+    PATH="$PWD/.venv/bin:$PATH" make test-isort test-black test-flake8 test-pylint test-pytest
+  fi
+elif command -v wsl >/dev/null 2>&1; then
+  REPO_WSL=$(wsl wslpath -a "$PWD")
+  wsl -- bash -lc "cd '$REPO_WSL' && source .venv/bin/activate && if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then make test-all; else make test-isort test-black test-flake8 test-pylint test-pytest; fi"
+else
+  echo "ERROR: WSL or local Python 3.12 .venv not found."
+  exit 1
+fi

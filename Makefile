@@ -23,6 +23,11 @@ install:	## Install package
 install-dev:	## Install package with dev and test dependencies and allow code edits to the installed package 
 	pip install -e .[test,dev]
 
+.PHONY: install-hooks
+install-hooks:	## Enable repository pre-push hook to enforce branch and test rules
+	git config core.hooksPath .githooks
+	chmod +x .githooks/pre-push
+
 .PHONY: install-test
 install-test:	## Install package with test dependencies for testing locally and in CI
 	pip install .[test]

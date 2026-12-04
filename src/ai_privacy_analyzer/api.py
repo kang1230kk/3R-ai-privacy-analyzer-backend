@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from typing import Any
 
-from ai_privacy_analyzer import __version__, analyze_private_csv
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+
+from ai_privacy_analyzer import (
+    CleaningConfig,
+    __version__,
+    clean_private_csv,
+    get_parameter_schema,
+)
 
 app = FastAPI(title="ai_privacy_analyzer API", version=__version__)
 
@@ -15,15 +22,20 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/schema")
+def schema() -> dict[str, list[dict[str, Any]]]:
+    """Return dynamic parameter definitions for the frontend UI."""
+    return {"parameters": get_parameter_schema()}
+
+
 @app.post("/predict")
 def predict(
     file: UploadFile = File(...),
-    target: str | None = Query(default=None),
-    group_by: str | None = Query(default=None),
+    config: CleaningConfig = Depends(),
 ) -> dict:
-    """Validate an uploaded CSV and return privacy-safe aggregate results."""
+    """Validate and clean an uploaded CSV, returning only safe summaries."""
     try:
-        return analyze_private_csv(file.file, target=target, group_by=group_by)
+        return clean_private_csv(file.file, config=config)
     except ValueError as error:
         raise HTTPException(
             status_code=422, detail=f"{file.filename}: {error}"

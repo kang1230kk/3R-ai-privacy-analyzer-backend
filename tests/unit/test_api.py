@@ -15,10 +15,27 @@ def test_health_endpoint():
     assert response.json() == {"status": "ok"}
 
 
-def test_predict_valid_csv_and_optional_params():
-    """POST /predict isolates raw rows and forwards optional target and group_by."""
+def test_schema_endpoint():
+    """GET /schema exposes dynamic parameter definitions for the frontend."""
+    response = client.get("/schema")
+    assert response.status_code == 200
+    body = response.json()
+    names = [item["name"] for item in body["parameters"]]
+    assert names == [
+        "drop_duplicates",
+        "max_missing_ratio",
+        "iqr_multiplier",
+        "min_value",
+        "max_value",
+        "target",
+    ]
+
+
+def test_predict_valid_csv_with_cleaning_params():
+    """POST /predict isolates raw rows and applies requested cleaning params."""
     csv_bytes = (
         b"city,area,price\n"
+        b"Taipei,30,1500\n"
         b"Taipei,30,1500\n"
         b"Taipei,40,2000\n"
         b"Tainan,50,1250\n"
@@ -28,34 +45,49 @@ def test_predict_valid_csv_and_optional_params():
     response = client.post(
         "/predict",
         files={"file": ("sample.csv", csv_bytes, "text/csv")},
-        params={"target": "price", "group_by": "city"},
+        params={
+            "drop_duplicates": "true",
+            "max_missing_ratio": "0.5",
+            "iqr_multiplier": "2.0",
+            "min_value": "1300",
+            "target": "price",
+        },
     )
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["metadata"]["n_rows"] == 5
+    assert payload["metadata"]["n_rows_before"] == 6
+    assert payload["metadata"]["n_rows_after"] == 3
     assert payload["metadata"]["raw_rows_exposed"] == 0
-    assert payload["group_summary"]["group_column"] == "city"
-    assert payload["linear_regression"]["target"] == "price"
-    assert payload["linear_regression"]["coefficients"]["area"] == pytest.approx(
-        -245 / 58, rel=1e-9, abs=1e-9
-    )
-    assert "residuals" not in payload["linear_regression"]
-    assert "fitted_values" not in payload["linear_regression"]
+    assert len(payload["flowchart_steps"]) == 4
+    assert "step_summary" in payload["flowchart_steps"][0]
 
 
 @pytest.mark.parametrize(
-    "filename, content, expected_detail",
+    "filename, content, params, expected_detail",
     [
-        ("empty.csv", b"", "empty"),
-        ("small.csv", b"a,b\n1,2\n3,4\n", "at least 5 data rows"),
+        ("empty.csv", b"", {}, "empty"),
+        ("small.csv", b"a,b\n1,2\n3,4\n", {}, "at least 5 data rows"),
+        (
+            "valid.csv",
+            b"a,b\n1,2\n3,4\n5,6\n7,8\n9,10\n",
+            {"iqr_multiplier": "-1"},
+            "iqr_multiplier",
+        ),
+        (
+            "valid.csv",
+            b"a,b\n1,2\n3,4\n5,6\n7,8\n9,10\n",
+            {"min_value": "100", "max_value": "10"},
+            "min_value cannot be greater than max_value",
+        ),
     ],
 )
-def test_predict_invalid_csv_returns_422(filename, content, expected_detail):
-    """POST /predict returns HTTP 422 with a clear message for invalid CSVs."""
+def test_predict_invalid_input_returns_422(filename, content, params, expected_detail):
+    """POST /predict returns HTTP 422 with a clear message on invalid CSV or params."""
     response = client.post(
         "/predict",
         files={"file": (filename, content, "text/csv")},
+        params=params,
     )
 
     assert response.status_code == 422
