@@ -1,7 +1,27 @@
 {
   "pipeline": [
     {
-      "op": "drop_duplicates"
+      "op": "custom_code",
+      "title": "清除文字欄位前後空白",
+      "description": "去除所有文字欄位值的前後空白，變成空字串的值視為缺失值。",
+      "code": "text_cols = df.select_dtypes(include=['object', 'string', 'category']).columns\nfor col in text_cols:\n    df[col] = df[col].astype('object').map(lambda v: v.strip() if isinstance(v, str) else v)\n    df[col] = df[col].mask(df[col] == '', np.nan)"
+    },
+    {
+      "op": "drop_duplicates",
+      "title": "去除重複列",
+      "description": "移除所有欄位完全相同的重複資料，保留第一筆。"
+    },
+    {
+      "op": "custom_code",
+      "title": "刪除缺失超過 3 個欄位的樣本",
+      "description": "一列中缺失欄位達 4 個以上時刪除，3 個以下保留。",
+      "code": "df = df[df.isna().sum(axis=1) <= 3].copy()"
+    },
+    {
+      "op": "custom_code",
+      "title": "移除年齡與帳單金額的負值",
+      "description": "刪除 age 或 billing_amount 小於 0 的列，缺失值保留。",
+      "code": "for col in ['age', 'billing_amount']:\n    values = pd.to_numeric(df[col], errors='coerce')\n    df = df[~(values < 0)].copy()"
     }
   ]
 }
