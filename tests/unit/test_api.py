@@ -16,11 +16,11 @@ def test_health_endpoint():
 
 
 def test_schema_endpoint():
-    """GET /schema exposes dynamic parameter definitions for the frontend."""
+    """GET /schema exposes valid dynamic parameter descriptors for the frontend."""
     response = client.get("/schema")
     assert response.status_code == 200
-    body = response.json()
-    names = [item["name"] for item in body["parameters"]]
+    parameters = response.json()["parameters"]
+    names = [item["name"] for item in parameters]
     assert names == [
         "drop_duplicates",
         "max_missing_ratio",
@@ -29,6 +29,13 @@ def test_schema_endpoint():
         "max_value",
         "target",
     ]
+    for item in parameters:
+        assert "label" in item and item["label"]
+        assert "type" in item and item["type"] in {"bool", "slider", "number", "text"}
+        assert "default" in item
+        if item["type"] == "slider":
+            assert item["min"] < item["max"]
+            assert item["step"] > 0
 
 
 def test_predict_valid_csv_with_cleaning_params():
@@ -79,6 +86,18 @@ def test_predict_valid_csv_with_cleaning_params():
             b"a,b\n1,2\n3,4\n5,6\n7,8\n9,10\n",
             {"min_value": "100", "max_value": "10"},
             "min_value cannot be greater than max_value",
+        ),
+        (
+            "valid.csv",
+            b"a,b\n1,2\n3,4\n5,6\n7,8\n9,10\n",
+            {"max_missing_ratio": "1.5"},
+            "max_missing_ratio",
+        ),
+        (
+            "valid.csv",
+            b"cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
+            {"target": "cat"},
+            "must be numeric",
         ),
     ],
 )
