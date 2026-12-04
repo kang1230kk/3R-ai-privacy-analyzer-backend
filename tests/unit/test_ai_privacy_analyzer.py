@@ -4,7 +4,11 @@ import io
 
 import pytest
 
-from ai_privacy_analyzer import clean_private_csv, get_parameter_schema
+from ai_privacy_analyzer import (
+    clean_private_csv,
+    get_parameter_schema,
+    get_step_catalog,
+)
 
 
 def test_parameter_schema_structure():
@@ -190,3 +194,49 @@ def test_invalid_inputs_raise_value_error(tmp_path, content, kwargs, match_text)
 
     with pytest.raises(ValueError, match=match_text):
         clean_private_csv(bad_path, **kwargs)
+
+
+def test_composable_pipeline_and_empty_start(tmp_path):
+    """Composable pipeline supports empty start and ordered allowlisted ops."""
+    catalog = get_step_catalog()
+    assert [item["op"] for item in catalog] == [
+        "trim_whitespace",
+        "drop_duplicates",
+        "drop_missing_rows",
+        "drop_negative",
+        "filter_outliers_iqr",
+        "filter_range",
+    ]
+
+    csv_path = tmp_path / "composable.csv"
+    csv_path.write_text(
+        "dept,val\n"
+        "  Cardio ,10\n"
+        "Cardio,10\n"
+        "Neuro,20\n"
+        "Neuro,-5\n"
+        "Onco,30\n"
+        "Onco,500\n"
+        "Peds,\n",
+        encoding="utf-8",
+    )
+
+    empty_res = clean_private_csv(csv_path, pipeline=[])
+    assert len(empty_res["flowchart_steps"]) == 1
+    assert empty_res["metadata"]["n_rows_before"] == 7
+    assert empty_res["metadata"]["n_rows_after"] == 7
+
+    full_res = clean_private_csv(
+        csv_path,
+        pipeline=[
+            {"op": "trim_whitespace"},
+            {"op": "drop_duplicates"},
+            {"op": "drop_negative", "target": "val"},
+            {"op": "filter_outliers_iqr", "iqr_multiplier": 1.5, "target": "val"},
+            {"op": "filter_range", "min_value": 10, "max_value": 25, "target": "val"},
+        ],
+    )
+    assert [s["rows_after"] for s in full_res["flowchart_steps"]] == [7, 7, 6, 5, 4, 3]
+
+    with pytest.raises(ValueError, match="Unsupported pipeline operation"):
+        clean_private_csv(csv_path, pipeline=[{"op": "exec_code"}])

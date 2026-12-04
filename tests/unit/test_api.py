@@ -16,10 +16,11 @@ def test_health_endpoint():
 
 
 def test_schema_endpoint():
-    """GET /schema exposes valid dynamic parameter descriptors for the frontend."""
+    """GET /schema exposes dynamic parameters and composable step catalog."""
     response = client.get("/schema")
     assert response.status_code == 200
-    parameters = response.json()["parameters"]
+    body = response.json()
+    parameters = body["parameters"]
     names = [item["name"] for item in parameters]
     assert names == [
         "drop_duplicates",
@@ -36,6 +37,15 @@ def test_schema_endpoint():
         if item["type"] == "slider":
             assert item["min"] < item["max"]
             assert item["step"] > 0
+
+    assert [op["op"] for op in body["step_catalog"]] == [
+        "trim_whitespace",
+        "drop_duplicates",
+        "drop_missing_rows",
+        "drop_negative",
+        "filter_outliers_iqr",
+        "filter_range",
+    ]
 
 
 def test_predict_valid_csv_with_cleaning_params():
@@ -99,6 +109,18 @@ def test_predict_valid_csv_with_cleaning_params():
             {"target": "cat"},
             "must be numeric",
         ),
+        (
+            "valid.csv",
+            b"cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
+            {"pipeline": "{bad json"},
+            "Invalid pipeline JSON",
+        ),
+        (
+            "valid.csv",
+            b"cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
+            {"pipeline": '[{"op":"eval_hack"}]'},
+            "Unsupported pipeline operation",
+        ),
     ],
 )
 def test_predict_invalid_input_returns_422(filename, content, params, expected_detail):
@@ -113,3 +135,34 @@ def test_predict_invalid_input_returns_422(filename, content, params, expected_d
     detail = response.json()["detail"]
     assert filename in detail
     assert expected_detail in detail
+
+
+def test_predict_empty_and_composable_pipeline():
+    """POST /predict executes empty and multi-step composable pipelines."""
+    csv_bytes = b"dept,val\n" b" A ,10\n" b"A,10\n" b"B,20\n" b"B,-5\n" b"C,30\n"
+    res_empty = client.post(
+        "/predict",
+        files={"file": ("c.csv", csv_bytes, "text/csv")},
+        params={"pipeline": "[]"},
+    )
+    assert res_empty.status_code == 200
+    assert len(res_empty.json()["flowchart_steps"]) == 1
+
+    res_steps = client.post(
+        "/predict",
+        files={"file": ("c.csv", csv_bytes, "text/csv")},
+        params={
+            "pipeline": (
+                '[{"op":"trim_whitespace"},'
+                '{"op":"drop_duplicates"},'
+                '{"op":"drop_negative","target":"val"}]'
+            )
+        },
+    )
+    assert res_steps.status_code == 200
+    assert [s["rows_after"] for s in res_steps.json()["flowchart_steps"]] == [
+        5,
+        5,
+        4,
+        3,
+    ]

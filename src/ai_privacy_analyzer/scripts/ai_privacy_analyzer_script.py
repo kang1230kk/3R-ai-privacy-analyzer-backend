@@ -52,11 +52,26 @@ from ai_privacy_analyzer import CleaningConfig, clean_private_csv
     default=None,
     help="Optional numeric target column name (defaults to last numeric column).",
 )
+@click.option(
+    "--pipeline",
+    "pipeline_json",
+    default=None,
+    help="Optional JSON array of composable cleaning step objects.",
+)
 @click.version_option()
-def ai_privacy_analyzer_cli(input_path, **kwargs):
+def ai_privacy_analyzer_cli(input_path, pipeline_json, **kwargs):
     """Run deterministic CSV cleaning and print privacy-safe JSON."""
     try:
-        result = clean_private_csv(input_path, config=CleaningConfig(**kwargs))
-    except ValueError as error:
+        parsed_pipeline = (
+            json.loads(pipeline_json) if pipeline_json is not None else None
+        )
+        if parsed_pipeline is not None and not isinstance(parsed_pipeline, list):
+            raise ValueError("--pipeline must be a JSON array.")
+        result = clean_private_csv(
+            input_path,
+            config=CleaningConfig(**kwargs),
+            pipeline=parsed_pipeline,
+        )
+    except (ValueError, json.JSONDecodeError) as error:
         raise click.ClickException(str(error)) from error
     click.echo(json.dumps(result, indent=2, sort_keys=True))

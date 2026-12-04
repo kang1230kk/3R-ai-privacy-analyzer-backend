@@ -73,3 +73,23 @@ def test_cli_rejects_invalid_csv_and_bad_params(tmp_path):
     )
     assert param_res.exit_code != 0
     assert "iqr_multiplier" in param_res.output
+
+
+def test_cli_composable_pipeline_option():
+    """CLI supports --pipeline JSON array for composable cleaning steps."""
+    runner = CliRunner()
+    result = runner.invoke(
+        ai_privacy_analyzer_cli,
+        [
+            "--input",
+            str(DIRTY_CSV),
+            "--pipeline",
+            (
+                '[{"op":"drop_duplicates"},'
+                '{"op":"drop_missing_rows","max_missing_ratio":0.5}]'
+            ),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert [s["rows_after"] for s in payload["flowchart_steps"]] == [20, 18, 16]
