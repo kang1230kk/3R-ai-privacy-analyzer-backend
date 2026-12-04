@@ -166,3 +166,42 @@ def test_predict_empty_and_composable_pipeline():
         4,
         3,
     ]
+
+
+def test_execute_endpoint_runs_commands_and_blocks_unsafe_code():
+    """POST /execute returns cleaned preview, table results, and 422 on unsafe AST."""
+    csv_bytes = b"dept,val\n A ,10\n A ,10\n B ,20\n B ,-5\n C ,30\n"
+    res = client.post(
+        "/execute",
+        files={"file": ("c.csv", csv_bytes, "text/csv")},
+        data={
+            "pipeline": (
+                '[{"op":"trim_whitespace"},' '{"op":"drop_negative","target":"val"}]'
+            ),
+            "code": "df[df['val'] >= 20]",
+            "max_rows": "50",
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["analysis"]["metadata"]["raw_rows_exposed"] == 0
+    assert body["cleaned_preview"]["total_rows"] == 4
+    assert body["execution"]["ok"] is True
+    assert body["execution"]["result_type"] == "table"
+    assert len(body["execution"]["rows"]) == 2
+
+    res_runtime = client.post(
+        "/execute",
+        files={"file": ("c.csv", csv_bytes, "text/csv")},
+        data={"pipeline": "[]", "code": "df['no_such_col']"},
+    )
+    assert res_runtime.status_code == 200
+    assert res_runtime.json()["execution"]["ok"] is False
+
+    res_unsafe = client.post(
+        "/execute",
+        files={"file": ("c.csv", csv_bytes, "text/csv")},
+        data={"pipeline": "[]", "code": "import os"},
+    )
+    assert res_unsafe.status_code == 422
+    assert "Disallowed" in res_unsafe.json()["detail"]
