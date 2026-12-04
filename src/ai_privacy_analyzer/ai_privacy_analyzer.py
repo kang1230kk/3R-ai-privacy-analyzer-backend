@@ -493,7 +493,7 @@ def _run_composable_pipeline(
     frame: pd.DataFrame,
     numeric_cols: list[str],
     pipeline: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     """Execute an ordered list of allowlisted pipeline operations."""
     n_initial = int(frame.shape[0])
     steps = [
@@ -512,7 +512,7 @@ def _run_composable_pipeline(
                 f"{idx}. {title}", param_label, n_before, current, numeric_cols
             )
         )
-    return steps
+    return current, steps
 
 
 def _run_cleaning_steps(
@@ -520,7 +520,7 @@ def _run_cleaning_steps(
     numeric_cols: list[str],
     target_col: str,
     cfg: CleaningConfig,
-) -> list[dict[str, Any]]:
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     """Run the default 4-step deterministic cleaning pipeline."""
     n_initial = int(frame.shape[0])
     step_1 = _step_record(
@@ -556,16 +556,16 @@ def _run_cleaning_steps(
         current,
         numeric_cols,
     )
-    return [step_1, step_2, step_3, step_4]
+    return current, [step_1, step_2, step_3, step_4]
 
 
-def clean_private_csv(
+def run_pipeline_with_frame(
     source: str | Path | IO[bytes] | IO[str],
     config: CleaningConfig | None = None,
     pipeline: list[dict[str, Any]] | None = None,
     **overrides: Any,
-) -> dict[str, Any]:
-    """Validate and deterministically clean a CSV without exposing raw rows."""
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Run cleaning and return both the final cleaned DataFrame and safe summary."""
     cfg = replace(config or CleaningConfig(), **overrides)
     if pipeline is None:
         _validate_parameters(cfg)
@@ -575,13 +575,15 @@ def clean_private_csv(
     resolved_cfg = replace(cfg, target=target_col)
 
     if pipeline is None:
-        steps = _run_cleaning_steps(frame, numeric_cols, target_col, resolved_cfg)
+        cleaned_frame, steps = _run_cleaning_steps(
+            frame, numeric_cols, target_col, resolved_cfg
+        )
     else:
-        steps = _run_composable_pipeline(frame, numeric_cols, pipeline)
+        cleaned_frame, steps = _run_composable_pipeline(frame, numeric_cols, pipeline)
 
     n_initial = int(frame.shape[0])
     n_final = int(steps[-1]["rows_after"])
-    return {
+    summary = {
         "privacy_policy": {
             "raw_data_isolated": True,
             "ai_blind_mode": True,
@@ -601,3 +603,17 @@ def clean_private_csv(
         "before_summary": steps[0]["step_summary"],
         "after_summary": steps[-1]["step_summary"],
     }
+    return cleaned_frame, summary
+
+
+def clean_private_csv(
+    source: str | Path | IO[bytes] | IO[str],
+    config: CleaningConfig | None = None,
+    pipeline: list[dict[str, Any]] | None = None,
+    **overrides: Any,
+) -> dict[str, Any]:
+    """Validate and deterministically clean a CSV without exposing raw rows."""
+    _, summary = run_pipeline_with_frame(
+        source, config=config, pipeline=pipeline, **overrides
+    )
+    return summary

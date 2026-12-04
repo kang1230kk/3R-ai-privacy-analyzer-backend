@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 
 from ai_privacy_analyzer import (
     CleaningConfig,
     __version__,
     clean_private_csv,
+    execute_data_command,
     get_parameter_schema,
     get_step_catalog,
 )
@@ -56,6 +57,28 @@ def predict(
     try:
         parsed_pipeline = _parse_pipeline(pipeline)
         return clean_private_csv(file.file, config=config, pipeline=parsed_pipeline)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422, detail=f"{file.filename}: {error}"
+        ) from error
+
+
+@app.post("/execute")
+def execute(
+    file: UploadFile = File(...),
+    pipeline: str | None = Form(default=None),
+    code: str | None = Form(default=None),
+    max_rows: int = Form(default=200),
+) -> dict:
+    """Run cleaning pipeline and optional data command inside isolated backend."""
+    try:
+        parsed_pipeline = _parse_pipeline(pipeline)
+        return execute_data_command(
+            file.file,
+            pipeline=parsed_pipeline,
+            code=code,
+            max_rows=max_rows,
+        )
     except ValueError as error:
         raise HTTPException(
             status_code=422, detail=f"{file.filename}: {error}"
