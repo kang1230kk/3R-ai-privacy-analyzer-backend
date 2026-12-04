@@ -1,0 +1,7 @@
+{
+  "pipeline": [
+    {
+      "op": "drop_duplicates"
+    }
+  ]
+}
