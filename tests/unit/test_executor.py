@@ -171,3 +171,45 @@ def test_execute_captures_matplotlib_and_seaborn_images():
     assert ex3["ok"] is True
     assert ex3["result_type"] == "table"
     assert len(ex3["images"]) == 1
+
+
+def test_execute_allows_whitelisted_data_imports_and_blocks_others():
+    """Allowlisted data/stats imports work while network/os imports stay blocked."""
+    csv_num = b"x,y,grp\n1,2,a1\n2,4,a2\n3,6,b3\n4,8,b4\n5,10,b5\n"
+    res = execute_data_command(
+        io.BytesIO(csv_num),
+        pipeline=[
+            {
+                "op": "custom_code",
+                "title": "正規化與文字清理",
+                "description": "使用 re 與 sklearn StandardScaler 清理並標準化欄位。",
+                "code": (
+                    "import re\n"
+                    "from sklearn.preprocessing import StandardScaler\n"
+                    "df['grp'] = df['grp'].map(lambda s: re.sub(r'\\d+', '', str(s)))\n"
+                    "df['x_z'] = StandardScaler().fit_transform(df[['x']]).ravel()\n"
+                ),
+            }
+        ],
+        code=(
+            "from scipy import stats\n"
+            "r, _ = stats.pearsonr(df['x'], df['y'])\n"
+            "result = round(float(r), 4)\n"
+        ),
+    )
+    assert res["step_error"] is None
+    assert res["cleaned_preview"]["rows"][0]["grp"] == "a"
+    assert "x_z" in res["cleaned_preview"]["columns"]
+    assert res["execution"]["ok"] is True
+    assert res["execution"]["text"] == "1.0"
+
+    for bad_import in [
+        "import requests",
+        "import subprocess",
+        "from urllib import request",
+        "import socket",
+        "from os import path",
+        "from math import *",
+    ]:
+        with pytest.raises(ValueError, match="Disallowed"):
+            execute_data_command(io.BytesIO(csv_num), pipeline=[], code=bad_import)
