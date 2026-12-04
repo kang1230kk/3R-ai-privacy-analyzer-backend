@@ -27,7 +27,58 @@ from ai_privacy_analyzer.ai_privacy_analyzer import (
     run_pipeline_with_frame,
 )
 
+ALLOWED_IMPORT_MODULES: frozenset[str] = frozenset(
+    {
+        "collections",
+        "datetime",
+        "decimal",
+        "fractions",
+        "functools",
+        "itertools",
+        "json",
+        "math",
+        "matplotlib",
+        "numpy",
+        "pandas",
+        "re",
+        "scipy",
+        "seaborn",
+        "sklearn",
+        "statistics",
+        "string",
+        "unicodedata",
+    }
+)
+
+
+def _is_allowed_module_name(mod_name: str) -> bool:
+    """Verify a module path uses an allowlisted top-level package without privates."""
+    if not mod_name:
+        return False
+    parts = mod_name.split(".")
+    if any(not p or p.startswith("_") for p in parts):
+        return False
+    return parts[0] in ALLOWED_IMPORT_MODULES
+
+
+def _safe_import(
+    name: str,
+    globals_dict: dict[str, Any] | None = None,
+    locals_dict: dict[str, Any] | None = None,
+    fromlist: tuple[str, ...] = (),
+    level: int = 0,
+) -> Any:
+    """Runtime-enforced import allowlist for data-cleaning and analysis packages."""
+    if level != 0 or not _is_allowed_module_name(name):
+        raise ImportError(f"Disallowed import module: {name}")
+    for item in fromlist or ():
+        if not isinstance(item, str) or item.startswith("_"):
+            raise ImportError(f"Disallowed import target: {name}.{item}")
+    return builtins.__import__(name, globals_dict, locals_dict, fromlist, level)
+
+
 SAFE_BUILTINS: dict[str, Any] = {
+    "__import__": _safe_import,
     "abs": abs,
     "all": all,
     "any": any,
@@ -125,12 +176,25 @@ def _is_plot_object(value: Any) -> bool:
 
 
 def _validate_ast(tree: ast.AST) -> None:
-    """Reject imports, private/dunder attributes, and dangerous builtin calls."""
+    """Enforce allowlisted imports, no private/dunder attrs, and no unsafe builtins."""
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal)):
+        if isinstance(node, (ast.Global, ast.Nonlocal)):
             raise ValueError(
                 f"Disallowed operation in data command: {type(node).__name__}"
             )
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if not _is_allowed_module_name(alias.name):
+                    raise ValueError(f"Disallowed import in data command: {alias.name}")
+        if isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            if node.level != 0 or not _is_allowed_module_name(mod):
+                raise ValueError(f"Disallowed import in data command: {mod or '.'}")
+            for alias in node.names:
+                if alias.name == "*" or alias.name.startswith("_"):
+                    raise ValueError(
+                        f"Disallowed import target in data command: {alias.name}"
+                    )
         if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
             raise ValueError(
                 f"Disallowed private attribute in data command: {node.attr}"
