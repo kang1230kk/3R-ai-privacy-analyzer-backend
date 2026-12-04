@@ -1,4 +1,4 @@
-"""Restricted AST-validated pandas executor for human-facing outputs."""
+"""Restricted AST-validated pandas executor for pipeline steps and data commands."""
 
 from __future__ import annotations
 
@@ -13,25 +13,48 @@ from typing import IO, Any
 import numpy as np
 import pandas as pd
 
-from ai_privacy_analyzer.ai_privacy_analyzer import run_pipeline_with_frame
+from ai_privacy_analyzer.ai_privacy_analyzer import (
+    STEP_HANDLERS,
+    _build_column_metadata,
+    _compute_numeric_summary,
+    _load_csv,
+    _numeric_columns,
+    _step_record,
+    _validate_dataframe,
+    run_pipeline_with_frame,
+)
 
 SAFE_BUILTINS: dict[str, Any] = {
     "abs": abs,
     "all": all,
     "any": any,
     "bool": bool,
+    "chr": chr,
     "dict": dict,
+    "divmod": divmod,
     "enumerate": enumerate,
+    "filter": filter,
     "float": float,
+    "format": format,
     "int": int,
+    "isinstance": isinstance,
+    "issubclass": issubclass,
+    "iter": iter,
     "len": len,
     "list": list,
+    "map": map,
     "max": max,
     "min": min,
+    "next": next,
+    "ord": ord,
+    "pow": pow,
     "print": builtins.print,
     "range": range,
+    "repr": repr,
+    "reversed": reversed,
     "round": round,
     "set": set,
+    "slice": slice,
     "sorted": sorted,
     "str": str,
     "sum": sum,
@@ -213,18 +236,225 @@ def _run_user_code(
     )
 
 
+def _builtin_step_meta(spec: dict[str, Any]) -> tuple[str, str]:
+    """Return a readable description and equivalent pandas code for built-in ops."""
+    op = str(spec.get("op", ""))
+    target = spec.get("target")
+    t_ref = repr(target) if target else "df.select_dtypes('number').columns[-1]"
+    ratio = float(spec.get("max_missing_ratio", 0.5))
+    iqr_k = float(spec.get("iqr_multiplier", 1.5))
+    min_v, max_v = spec.get("min_value"), spec.get("max_value")
+    mapping = {
+        "trim_whitespace": (
+            "移除所有文字欄位前後多餘空白字元。",
+            "for c in df.select_dtypes(exclude=['number', 'bool']).columns:\n"
+            "    df[c] = df[c].map(lambda v: v.strip() if isinstance(v, str) else v)",
+        ),
+        "drop_duplicates": (
+            "移除完全重複的資料列。",
+            "df = df.drop_duplicates().copy()",
+        ),
+        "drop_missing_rows": (
+            f"移除缺失欄位比例超過 {ratio:.0%} 的資料列。",
+            f"ratio = {ratio}\n" "df = df.loc[df.isna().mean(axis=1) <= ratio].copy()",
+        ),
+        "drop_negative": (
+            f"移除目標數值欄位（{target or '預設數值欄'}）小於 0 的資料列，保留 NA。",
+            f"col = {t_ref}\ndf = df.loc[df[col].isna() | (df[col] >= 0)].copy()",
+        ),
+        "filter_outliers_iqr": (
+            f"以 IQR × {iqr_k:g} 過濾離群值，保留 NA。",
+            f"col = {t_ref}\nk = {iqr_k}\n"
+            "q1, q3 = df[col].quantile(0.25), df[col].quantile(0.75)\n"
+            "iqr = q3 - q1\n"
+            "keep = df[col].isna() | df[col].between(q1 - k * iqr, q3 + k * iqr)\n"
+            "df = df.loc[keep].copy()",
+        ),
+        "filter_range": (
+            f"保留目標數值欄位位於 [{min_v}, {max_v}] 區間內的資料列。",
+            f"col = {t_ref}\n"
+            f"low, high = {min_v!r}, {max_v!r}\n"
+            "mask = df[col].isna() | ("
+            "(True if low is None else df[col] >= low) & "
+            "(True if high is None else df[col] <= high))\n"
+            "df = df.loc[mask].copy()",
+        ),
+    }
+    return mapping.get(op, ("執行資料清理步驟。", f"# op: {op}"))
+
+
+def _run_custom_step(frame: pd.DataFrame, code: str) -> pd.DataFrame:
+    """Validate AST and execute a custom pandas transformation returning a DataFrame."""
+    stripped = code.strip()
+    if not stripped:
+        raise ValueError("custom_code step requires non-empty 'code'.")
+    tree = ast.parse(stripped, mode="exec")
+    _validate_ast(tree)
+    compiled = compile(tree, "<pipeline_step>", "exec")
+    namespace: dict[str, Any] = {
+        "__builtins__": SAFE_BUILTINS,
+        "df": frame.copy(),
+        "pd": pd,
+        "np": np,
+    }
+    exec(compiled, namespace, namespace)  # pylint: disable=exec-used
+    candidate = (
+        namespace["result"]
+        if isinstance(namespace.get("result"), pd.DataFrame)
+        else namespace.get("df")
+    )
+    if not isinstance(candidate, pd.DataFrame) or candidate.shape[1] < 1:
+        raise RuntimeError(
+            "Custom step must leave a non-empty DataFrame in `df` or `result`."
+        )
+    return candidate.copy()
+
+
+def _attach_step_meta(
+    record: dict[str, Any],
+    *,
+    title: str,
+    description: str,
+    code: str,
+    cols_before: int,
+    cols_after: int,
+) -> dict[str, Any]:
+    """Attach natural-language metadata, source code, and column delta to a step."""
+    record.update(
+        {
+            "title": title,
+            "description": description,
+            "code": code,
+            "cols_before": cols_before,
+            "cols_removed": cols_before - cols_after,
+            "cols_after": cols_after,
+        }
+    )
+    return record
+
+
+def _execute_one_step(
+    current: pd.DataFrame, idx: int, spec: dict[str, Any]
+) -> tuple[pd.DataFrame, dict[str, Any] | None, dict[str, Any] | None]:
+    """Run one built-in or custom_code step and return (next_df, step_rec, error)."""
+    if not isinstance(spec, dict):
+        raise ValueError(f"Unsupported pipeline operation: {spec!r}")
+    op = spec.get("op")
+    n_before, c_before = int(current.shape[0]), int(current.shape[1])
+
+    if op == "custom_code":
+        code_text = str(spec.get("code") or "").strip()
+        title = str(spec.get("title") or f"自訂清理步驟 {idx - 1}")
+        desc = str(spec.get("description") or "執行自訂 pandas 資料轉換。")
+        try:
+            next_df = _run_custom_step(current, code_text)
+        except ValueError:
+            raise
+        except Exception as err:  # pylint: disable=broad-exception-caught
+            return (
+                current,
+                None,
+                {
+                    "step_index": idx - 1,
+                    "title": title,
+                    "code": code_text,
+                    "error": f"{type(err).__name__}: {err}",
+                },
+            )
+        param_label = desc
+    elif op in STEP_HANDLERS:
+        default_desc, code_text = _builtin_step_meta(spec)
+        next_df, default_title, param_label = STEP_HANDLERS[op](
+            current, _numeric_columns(current), spec
+        )
+        title = str(spec.get("title") or default_title)
+        desc = str(spec.get("description") or default_desc)
+    else:
+        raise ValueError(f"Unsupported pipeline operation: {spec!r}")
+
+    rec = _step_record(
+        f"{idx}. {title}", param_label, n_before, next_df, _numeric_columns(next_df)
+    )
+    _attach_step_meta(
+        rec,
+        title=title,
+        description=desc,
+        code=code_text,
+        cols_before=c_before,
+        cols_after=int(next_df.shape[1]),
+    )
+    return next_df, rec, None
+
+
+def _run_flexible_pipeline(
+    source: str | Path | IO[bytes] | IO[str],
+    pipeline: list[dict[str, Any]],
+) -> tuple[pd.DataFrame, dict[str, Any], dict[str, Any] | None]:
+    """Execute a mixed built-in + custom_code pipeline with full step metadata."""
+    frame = _load_csv(source)
+    numeric_cols, _ = _validate_dataframe(frame, None)
+    n_initial, c_initial = int(frame.shape[0]), int(frame.shape[1])
+
+    first = _attach_step_meta(
+        _step_record("1. Raw Input", "Validated CSV", n_initial, frame, numeric_cols),
+        title="原始資料輸入",
+        description="載入原始 CSV 資料並驗證基本格式。",
+        code="# 原始 CSV 資料輸入",
+        cols_before=c_initial,
+        cols_after=c_initial,
+    )
+    steps: list[dict[str, Any]] = [first]
+    current = frame.copy()
+    step_error: dict[str, Any] | None = None
+
+    for idx, spec in enumerate(pipeline, start=2):
+        current, rec, step_error = _execute_one_step(current, idx, spec)
+        if step_error is not None:
+            break
+        if rec is not None:
+            steps.append(rec)
+
+    final_num_cols = _numeric_columns(current)
+    analysis = {
+        "privacy_policy": {
+            "raw_data_isolated": True,
+            "ai_blind_mode": True,
+            "raw_rows_exposed": 0,
+        },
+        "parameters": None,
+        "pipeline": list(pipeline),
+        "metadata": {
+            "n_rows_before": n_initial,
+            "n_rows_after": int(current.shape[0]),
+            "total_rows_removed": n_initial - int(current.shape[0]),
+            "n_cols": int(current.shape[1]),
+            "raw_rows_exposed": 0,
+            "columns": _build_column_metadata(current, final_num_cols),
+        },
+        "flowchart_steps": steps,
+        "before_summary": steps[0]["step_summary"],
+        "after_summary": _compute_numeric_summary(current, final_num_cols),
+    }
+    return current, analysis, step_error
+
+
 def execute_data_command(
     source: str | Path | IO[bytes] | IO[str],
     pipeline: list[dict[str, Any]] | None = None,
     code: str | None = None,
     max_rows: int = 200,
 ) -> dict[str, Any]:
-    """Run cleaning pipeline and optional restricted pandas command for human review."""
-    cleaned_df, analysis = run_pipeline_with_frame(source, pipeline=pipeline)
+    """Run cleaning pipeline (including custom_code) and optional command for humans."""
+    if pipeline is None:
+        cleaned_df, analysis = run_pipeline_with_frame(source, pipeline=None)
+        step_error = None
+    else:
+        cleaned_df, analysis, step_error = _run_flexible_pipeline(source, pipeline)
+
     cleaned_preview = _frame_to_table(cleaned_df, max_rows)
     execution = (
         _run_user_code(cleaned_df, code, max_rows)
-        if code is not None and code.strip()
+        if code is not None and code.strip() and step_error is None
         else None
     )
     return {
@@ -233,4 +463,5 @@ def execute_data_command(
         "analysis": analysis,
         "cleaned_preview": cleaned_preview,
         "execution": execution,
+        "step_error": step_error,
     }
