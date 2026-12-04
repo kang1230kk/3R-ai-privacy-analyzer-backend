@@ -7,12 +7,20 @@ A **blind, deterministic CSV data cleaning package, CLI, and FastAPI gateway**. 
 - `kang1230kk`
 - `chenhuacho`
 
-## Repositories & Links
+## Showcase Evidence & Navigation
 
-- **Backend repo:** https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend
-- **Frontend repo:** https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend (pinned release: `v2.0.0`)
-- **Docker Hub image:** `st112024801/ai_privacy_analyzer`
-- **PR #1 (Core Engine, CLI, Tests, CI):** https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/1 (merged at `0b27f29`)
+| Requirement | Link / Reference |
+| --- | --- |
+| **Backend Repository** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend |
+| **Frontend Repository (pinned `v2.0.0`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend (tag `v2.0.0`, commit `8d248e6`) |
+| **Tagged Release (`v0.2.0`)** | `v0.2.0` at commit `c133d5389a9551c1165b8c10b3f1a4cf40b11dc2` |
+| **Docker Hub Image & Tags** | https://hub.docker.com/r/st112024801/ai_privacy_analyzer/tags (`0.2.0`, `latest`) |
+| **Release CI Run (`v0.2.0`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/actions/runs/47308590823 |
+| **PR #1 (`kang1230kk` authored, `chenhuacho` reviewed)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/1 |
+| **PR #2 (`chenhuacho` authored, `kang1230kk` reviewed)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/2 |
+| **PR #3 (`REFLECTION.md`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/3 |
+| **3R Repeatability & Replicability Report** | [evidence/3r_comparison_report.md](evidence/3r_comparison_report.md) |
+| **Reflections & Application Plans** | [REFLECTION.md](REFLECTION.md) |
 
 ## Use Case & Data Isolation Model
 
@@ -68,7 +76,7 @@ docker run --rm -v "$PWD/tests/data:/data" st112024801/ai_privacy_analyzer:0.2.0
 docker compose up --build
 ```
 
-Inside Compose, the frontend (`#v2.0.0`) calls the backend over `BACKEND_URL=http://backend:8000`.
+Inside Compose, the frontend (`#v2.0.0`) calls the backend over `BACKEND_URL=http://backend:8000`. If Windows WinNAT reserves port `8501`, run `FRONTEND_PORT=18501 docker compose up --build` and open `http://127.0.0.1:18501`.
 
 ## Running Tests & Quality Checks
 
