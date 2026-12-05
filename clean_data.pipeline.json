@@ -1,4 +1,22 @@
 {
+  "dataset": {
+    "required_columns": [
+      "department",
+      "region",
+      "age",
+      "bmi",
+      "stay_days",
+      "billing_amount"
+    ],
+    "numeric_columns": [
+      "age",
+      "bmi",
+      "stay_days",
+      "billing_amount"
+    ],
+    "group_column": "department",
+    "value_column": "billing_amount"
+  },
   "pipeline": [
     {
       "op": "custom_code",
