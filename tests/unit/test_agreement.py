@@ -1,6 +1,8 @@
 """Unit tests for the 3R agreement rules."""
 
-from ai_privacy_analyzer.agreement import find_mismatches, within_tolerance
+import json
+
+from ai_privacy_analyzer.agreement import find_mismatches, main, within_tolerance
 
 REFERENCE = {
     "metadata": {"n_rows_after": 42, "columns": ["a", "b"]},
@@ -82,3 +84,39 @@ def test_tolerance_formula():
     assert not within_tolerance(2e-9, 0.0)
     assert within_tolerance(1_000_000.0005, 1_000_000.0)
     assert not within_tolerance(1_000_000.002, 1_000_000.0)
+
+
+def test_command_line_prints_agree(tmp_path, capsys):
+    """The command prints AGREE and exits 0 when the outputs agree."""
+    reference, candidate = tmp_path / "ref.json", tmp_path / "cand.json"
+    reference.write_text(json.dumps(REFERENCE), encoding="utf-8")
+    candidate.write_text(json.dumps(_copy()), encoding="utf-8")
+
+    assert main([str(reference), str(candidate)]) == 0
+    assert capsys.readouterr().out == "AGREE\n"
+
+
+def test_command_line_lists_mismatches(tmp_path, capsys):
+    """The command lists every mismatch and exits 1."""
+    changed = _copy()
+    changed["metadata"]["n_rows_after"] = 41
+    changed["median_or_none"]["median"] = 0
+    reference, candidate = tmp_path / "ref.json", tmp_path / "cand.json"
+    reference.write_text(json.dumps(REFERENCE), encoding="utf-8")
+    candidate.write_text(json.dumps(changed), encoding="utf-8")
+
+    assert main([str(reference), str(candidate)]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        "$.median_or_none.median: 0 differs from None",
+        "$.metadata.n_rows_after: 41 differs from 42",
+        "DISAGREE: 2 mismatch(es)",
+    ]
+
+
+def test_command_line_reports_unreadable_files(tmp_path, capsys):
+    """A missing or invalid file is an error (exit 2), not a disagreement."""
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    assert main([str(bad), str(tmp_path / "missing.json")]) == 2
+    assert "Cannot read outputs" in capsys.readouterr().err

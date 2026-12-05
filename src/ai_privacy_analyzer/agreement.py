@@ -7,10 +7,17 @@ run vs Docker Release image) comparisons. The first output is the reference.
   and nulls must match exactly. A missing value (null) never equals 0.
 - Only derived decimal values (the keys in DERIVED_FLOAT_KEYS) may differ, by
   at most max(ABS_TOL, REL_TOL * abs(expected)).
+
+Usage:
+    python -m ai_privacy_analyzer.agreement reference.json candidate.json
 """
 
 from __future__ import annotations
 
+import argparse
+import json
+import sys
+from pathlib import Path
 from typing import Any
 
 DERIVED_FLOAT_KEYS = frozenset({"mean", "std", "median", "total"})
@@ -61,3 +68,33 @@ def find_mismatches(reference: Any, candidate: Any, path: str = "$") -> list[str
     if type(reference) is not type(candidate) or reference != candidate:
         return [f"{path}: {candidate!r} differs from {reference!r}"]
     return []
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Compare two JSON outputs: print AGREE (exit 0) or every mismatch (exit 1)."""
+    parser = argparse.ArgumentParser(
+        prog="python -m ai_privacy_analyzer.agreement",
+        description="Compare a candidate output with a reference output.",
+    )
+    parser.add_argument("reference", type=Path, help="reference JSON output")
+    parser.add_argument("candidate", type=Path, help="candidate JSON output")
+    args = parser.parse_args(argv)
+
+    try:
+        reference = json.loads(args.reference.read_text(encoding="utf-8"))
+        candidate = json.loads(args.candidate.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        sys.stderr.write(f"Cannot read outputs: {error}\n")
+        return 2
+
+    problems = find_mismatches(reference, candidate)
+    if problems:
+        sys.stdout.write("".join(f"{line}\n" for line in problems))
+        sys.stdout.write(f"DISAGREE: {len(problems)} mismatch(es)\n")
+        return 1
+    sys.stdout.write("AGREE\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
