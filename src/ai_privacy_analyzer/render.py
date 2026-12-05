@@ -66,9 +66,16 @@ def _format(source: str) -> str:
 
 
 def _docstring(text: str, indent: str) -> str:
-    """Return a docstring wrapped to fit flake8's 88-character limit."""
-    clean = text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"').strip()
-    lines = textwrap.wrap(clean, width=70) or [""]
+    """Return a docstring wrapped to fit flake8's 88-character limit.
+
+    Each line is escaped after wrapping, so an escape is never split across
+    lines. Every quote is escaped, so the text can neither close the docstring
+    early nor run into its closing quotes.
+    """
+    lines = [
+        line.replace("\\", "\\\\").replace('"', '\\"')
+        for line in textwrap.wrap(text.strip(), width=70)
+    ] or [""]
     if len(lines) == 1:
         return f'{indent}"""{lines[0]}"""\n'
     body = "\n".join(f"{indent}{line}" for line in lines)
@@ -95,7 +102,10 @@ def _assigns_result(tree: ast.AST) -> bool:
 
 def _custom_step_body(code: str, imports: set[str]) -> list[str]:
     """Validate custom code, move its top-level imports to the module top."""
-    tree = ast.parse(code)
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as error:
+        raise ValueError(f"Step code is not valid Python: {error}") from error
     _validate_ast(tree)
     import_lines: set[int] = set()
     for node in tree.body:
