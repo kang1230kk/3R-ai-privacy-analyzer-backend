@@ -14,6 +14,7 @@ from ai_privacy_analyzer import (
     get_dataset_contract,
     get_step_catalog,
 )
+from ai_privacy_analyzer.render import export_pipeline
 
 app = FastAPI(title="ai_privacy_analyzer API", version=__version__)
 
@@ -76,6 +77,23 @@ def execute(
             code=code,
             max_rows=max_rows,
         )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422, detail=f"{file.filename}: {error}"
+        ) from error
+
+
+@app.post("/export")
+def export(
+    file: UploadFile = File(...),
+    pipeline: str = Form(...),
+    group_column: str = Form(...),
+    value_column: str = Form(...),
+) -> dict:
+    """Turn a final studio pipeline into package files for a pull request."""
+    try:
+        parsed_pipeline = _parse_pipeline(pipeline) or []
+        return export_pipeline(file.file, parsed_pipeline, group_column, value_column)
     except ValueError as error:
         raise HTTPException(
             status_code=422, detail=f"{file.filename}: {error}"

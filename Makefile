@@ -68,6 +68,14 @@ test-pytest:	## Run tests with pytest
 	# Then run tests without coverage
 	pytest
 
+.PHONY: render
+render:	## Regenerate pipeline_steps.py and dataset.py from clean_data.pipeline.json
+	python -m ai_privacy_analyzer.render clean_data.pipeline.json
+
+.PHONY: update-expected
+update-expected:	## Regenerate the expected CLI output of the sample CSV used by the tests
+	ai_privacy_analyzer --input tests/data/hospital_sample.csv > tests/data/hospital_sample_expected.json
+
 .PHONY: format
 format:		## Applies isort and black formatting
 	isort --profile black .
