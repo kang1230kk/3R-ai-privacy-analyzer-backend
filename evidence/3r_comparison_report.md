@@ -9,7 +9,8 @@ This report records the repeatability and replicability comparisons for Release 
 | Backend commit | `f0bec3189524328b9939525bd349d3770f4011aa` (tag `v0.4.0`) |
 | Release CI run | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/actions/runs/47514036818 (`test-pytest`, `test-formatting-linting`, `docker-release` passed) |
 | Docker Hub image | `st112024801/ai_privacy_analyzer:0.4.0` |
-| Image digest | `st112024801/ai_privacy_analyzer@sha256:0eb7571e84cdc7b0f67e558afbaa8bc5e7db7b613e740309b87188ff007b8164` |
+| Image digest (multi-platform index; what `docker pull` and the commands below use) | `st112024801/ai_privacy_analyzer@sha256:0eb7571e84cdc7b0f67e558afbaa8bc5e7db7b613e740309b87188ff007b8164` |
+| Image digest for `linux/amd64` (shown on the Docker Hub Tags page) | `sha256:6b05737342b62ffbcbf145aeb7efb8b38b39e4bb2ae7561dd2473bb1411e20b7` |
 | Frontend used by `compose.yaml` | tag `v6.0.0`, commit `f02834201bfce59befd52ef6a219af557b1f2bbd` |
 | Input | `data/messy_hospital_billing.csv` (281 data rows, 6 columns; synthetic data, see the README) |
 | Input SHA-256 | `d650f8e58f86e535c7dc84a2d177dc711c8491d246d6cdc89910175ea97c0cf0` (the committed file) |
@@ -111,3 +112,5 @@ Run from the same commit with `docker compose up --build` (backend built from th
 | 正式清理 page with the bad CSV | error message with HTTP `422`: [`compose_clean_page_422.png`](compose_clean_page_422.png) |
 
 So the CLI, the API, and the page all give the same result for this input.
+
+On the page, the flowchart box scrolls after 540 px. For `compose_clean_page.png` that height limit was lifted, so all five boxes (the raw input and the four steps) are visible; nothing else on the page was changed. Both screenshots are cropped below the last content.
