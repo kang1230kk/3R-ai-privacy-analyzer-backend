@@ -1,0 +1,5 @@
+# Keep data and evidence files byte-for-byte as committed on every OS
+# (no CRLF conversion on Windows), so the SHA-256 values in
+# evidence/3r_comparison_report.md can be checked on any clone.
+*.csv -text
+evidence/*.json -text

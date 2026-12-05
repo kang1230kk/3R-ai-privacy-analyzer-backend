@@ -1,0 +1,417 @@
+{
+  "after_summary": {
+    "age": {
+      "count": 214,
+      "mean": 51.66822429906542,
+      "median": 51.0,
+      "missing_count": 0,
+      "std": 20.093145062986626
+    },
+    "billing_amount": {
+      "count": 214,
+      "mean": 33987.691261682245,
+      "median": 15845.369999999999,
+      "missing_count": 0,
+      "std": 66938.75762503874
+    },
+    "bmi": {
+      "count": 196,
+      "mean": 27.046428571428574,
+      "median": 26.799999999999997,
+      "missing_count": 18,
+      "std": 4.948860267649304
+    },
+    "stay_days": {
+      "count": 214,
+      "mean": 8.046728971962617,
+      "median": 8.0,
+      "missing_count": 0,
+      "std": 4.125685437591529
+    }
+  },
+  "before_summary": {
+    "age": {
+      "count": 259,
+      "mean": 51.054054054054056,
+      "median": 51.0,
+      "missing_count": 22,
+      "std": 21.240706425868584
+    },
+    "billing_amount": {
+      "count": 259,
+      "mean": 30040.28594594594,
+      "median": 15569.18,
+      "missing_count": 22,
+      "std": 61530.83285186273
+    },
+    "bmi": {
+      "count": 241,
+      "mean": 26.689211618257264,
+      "median": 26.2,
+      "missing_count": 40,
+      "std": 4.8931295158822214
+    },
+    "stay_days": {
+      "count": 259,
+      "mean": 7.702702702702703,
+      "median": 8.0,
+      "missing_count": 22,
+      "std": 4.16058848518508
+    }
+  },
+  "dataset": {
+    "group_column": "department",
+    "numeric_columns": [
+      "age",
+      "bmi",
+      "stay_days",
+      "billing_amount"
+    ],
+    "required_columns": [
+      "department",
+      "region",
+      "age",
+      "bmi",
+      "stay_days",
+      "billing_amount"
+    ],
+    "text_columns": [
+      "department",
+      "region"
+    ],
+    "value_column": "billing_amount"
+  },
+  "flowchart_steps": [
+    {
+      "code": "# \u539f\u59cb CSV \u8cc7\u6599\u8f38\u5165",
+      "cols_after": 6,
+      "cols_before": 6,
+      "cols_removed": 0,
+      "description": "\u8f09\u5165\u539f\u59cb CSV\uff0c\u6aa2\u67e5\u6b04\u4f4d\u540d\u7a31\u8207\u6578\u503c\u6b04\u4f4d\u578b\u5225\u3002",
+      "missing_cells_after": 128,
+      "parameter": "Validated CSV",
+      "rows_after": 281,
+      "rows_before": 281,
+      "rows_removed": 0,
+      "step": "1. Raw Input",
+      "step_summary": {
+        "age": {
+          "count": 259,
+          "mean": 51.054054054054056,
+          "median": 51.0,
+          "missing_count": 22,
+          "std": 21.240706425868584
+        },
+        "billing_amount": {
+          "count": 259,
+          "mean": 30040.28594594594,
+          "median": 15569.18,
+          "missing_count": 22,
+          "std": 61530.83285186273
+        },
+        "bmi": {
+          "count": 241,
+          "mean": 26.689211618257264,
+          "median": 26.2,
+          "missing_count": 40,
+          "std": 4.8931295158822214
+        },
+        "stay_days": {
+          "count": 259,
+          "mean": 7.702702702702703,
+          "median": 8.0,
+          "missing_count": 22,
+          "std": 4.16058848518508
+        }
+      },
+      "title": "\u539f\u59cb\u8cc7\u6599\u8f38\u5165"
+    },
+    {
+      "code": "def step_1(df: pd.DataFrame) -> pd.DataFrame:\n    \"\"\"\u53bb\u9664\u6240\u6709\u6587\u5b57\u6b04\u4f4d\u503c\u7684\u524d\u5f8c\u7a7a\u767d\uff0c\u8b8a\u6210\u7a7a\u5b57\u4e32\u7684\u503c\u8996\u70ba\u7f3a\u5931\u503c\u3002\"\"\"\n    text_cols = df.select_dtypes(include=[\"object\", \"string\", \"category\"]).columns\n    for col in text_cols:\n        df[col] = (\n            df[col]\n            .astype(\"object\")\n            .map(lambda v: v.strip() if isinstance(v, str) else v)\n        )\n        df[col] = df[col].mask(df[col] == \"\", np.nan)\n    return df\n",
+      "cols_after": 6,
+      "cols_before": 6,
+      "cols_removed": 0,
+      "description": "\u53bb\u9664\u6240\u6709\u6587\u5b57\u6b04\u4f4d\u503c\u7684\u524d\u5f8c\u7a7a\u767d\uff0c\u8b8a\u6210\u7a7a\u5b57\u4e32\u7684\u503c\u8996\u70ba\u7f3a\u5931\u503c\u3002",
+      "missing_cells_after": 128,
+      "parameter": "\u53bb\u9664\u6240\u6709\u6587\u5b57\u6b04\u4f4d\u503c\u7684\u524d\u5f8c\u7a7a\u767d\uff0c\u8b8a\u6210\u7a7a\u5b57\u4e32\u7684\u503c\u8996\u70ba\u7f3a\u5931\u503c\u3002",
+      "rows_after": 281,
+      "rows_before": 281,
+      "rows_removed": 0,
+      "step": "2. \u6e05\u9664\u6587\u5b57\u6b04\u4f4d\u524d\u5f8c\u7a7a\u767d",
+      "step_summary": {
+        "age": {
+          "count": 259,
+          "mean": 51.054054054054056,
+          "median": 51.0,
+          "missing_count": 22,
+          "std": 21.240706425868584
+        },
+        "billing_amount": {
+          "count": 259,
+          "mean": 30040.28594594594,
+          "median": 15569.18,
+          "missing_count": 22,
+          "std": 61530.83285186273
+        },
+        "bmi": {
+          "count": 241,
+          "mean": 26.689211618257264,
+          "median": 26.2,
+          "missing_count": 40,
+          "std": 4.8931295158822214
+        },
+        "stay_days": {
+          "count": 259,
+          "mean": 7.702702702702703,
+          "median": 8.0,
+          "missing_count": 22,
+          "std": 4.16058848518508
+        }
+      },
+      "title": "\u6e05\u9664\u6587\u5b57\u6b04\u4f4d\u524d\u5f8c\u7a7a\u767d"
+    },
+    {
+      "code": "def step_2(df: pd.DataFrame) -> pd.DataFrame:\n    \"\"\"\u79fb\u9664\u6240\u6709\u6b04\u4f4d\u5b8c\u5168\u76f8\u540c\u7684\u91cd\u8907\u8cc7\u6599\uff0c\u4fdd\u7559\u7b2c\u4e00\u7b46\u3002\"\"\"\n    df = df.drop_duplicates().copy()\n    return df\n",
+      "cols_after": 6,
+      "cols_before": 6,
+      "cols_removed": 0,
+      "description": "\u79fb\u9664\u6240\u6709\u6b04\u4f4d\u5b8c\u5168\u76f8\u540c\u7684\u91cd\u8907\u8cc7\u6599\uff0c\u4fdd\u7559\u7b2c\u4e00\u7b46\u3002",
+      "missing_cells_after": 43,
+      "parameter": "\u79fb\u9664\u6240\u6709\u6b04\u4f4d\u5b8c\u5168\u76f8\u540c\u7684\u91cd\u8907\u8cc7\u6599\uff0c\u4fdd\u7559\u7b2c\u4e00\u7b46\u3002",
+      "rows_after": 231,
+      "rows_before": 281,
+      "rows_removed": 50,
+      "step": "3. \u53bb\u9664\u91cd\u8907\u5217",
+      "step_summary": {
+        "age": {
+          "count": 226,
+          "mean": 50.50442477876106,
+          "median": 51.0,
+          "missing_count": 5,
+          "std": 21.112239270171774
+        },
+        "billing_amount": {
+          "count": 226,
+          "mean": 32189.10960176991,
+          "median": 15504.07,
+          "missing_count": 5,
+          "std": 65576.81856615026
+        },
+        "bmi": {
+          "count": 208,
+          "mean": 26.87067307692308,
+          "median": 26.5,
+          "missing_count": 23,
+          "std": 4.8587443487209905
+        },
+        "stay_days": {
+          "count": 226,
+          "mean": 7.761061946902655,
+          "median": 8.0,
+          "missing_count": 5,
+          "std": 4.193697570366881
+        }
+      },
+      "title": "\u53bb\u9664\u91cd\u8907\u5217"
+    },
+    {
+      "code": "def step_3(df: pd.DataFrame) -> pd.DataFrame:\n    \"\"\"\u4e00\u5217\u4e2d\u7f3a\u5931\u6b04\u4f4d\u9054 4 \u500b\u4ee5\u4e0a\u6642\u522a\u9664\uff0c3 \u500b\u4ee5\u4e0b\u4fdd\u7559\u3002\"\"\"\n    df = df[df.isna().sum(axis=1) <= 3].copy()\n    return df\n",
+      "cols_after": 6,
+      "cols_before": 6,
+      "cols_removed": 0,
+      "description": "\u4e00\u5217\u4e2d\u7f3a\u5931\u6b04\u4f4d\u9054 4 \u500b\u4ee5\u4e0a\u6642\u522a\u9664\uff0c3 \u500b\u4ee5\u4e0b\u4fdd\u7559\u3002",
+      "missing_cells_after": 18,
+      "parameter": "\u4e00\u5217\u4e2d\u7f3a\u5931\u6b04\u4f4d\u9054 4 \u500b\u4ee5\u4e0a\u6642\u522a\u9664\uff0c3 \u500b\u4ee5\u4e0b\u4fdd\u7559\u3002",
+      "rows_after": 226,
+      "rows_before": 231,
+      "rows_removed": 5,
+      "step": "4. \u522a\u9664\u7f3a\u5931\u8d85\u904e 3 \u500b\u6b04\u4f4d\u7684\u6a23\u672c",
+      "step_summary": {
+        "age": {
+          "count": 226,
+          "mean": 50.50442477876106,
+          "median": 51.0,
+          "missing_count": 0,
+          "std": 21.112239270171774
+        },
+        "billing_amount": {
+          "count": 226,
+          "mean": 32189.10960176991,
+          "median": 15504.07,
+          "missing_count": 0,
+          "std": 65576.81856615026
+        },
+        "bmi": {
+          "count": 208,
+          "mean": 26.87067307692308,
+          "median": 26.5,
+          "missing_count": 18,
+          "std": 4.8587443487209905
+        },
+        "stay_days": {
+          "count": 226,
+          "mean": 7.761061946902655,
+          "median": 8.0,
+          "missing_count": 0,
+          "std": 4.193697570366881
+        }
+      },
+      "title": "\u522a\u9664\u7f3a\u5931\u8d85\u904e 3 \u500b\u6b04\u4f4d\u7684\u6a23\u672c"
+    },
+    {
+      "code": "def step_4(df: pd.DataFrame) -> pd.DataFrame:\n    \"\"\"\u522a\u9664 age \u6216 billing_amount \u5c0f\u65bc 0 \u7684\u5217\uff0c\u7f3a\u5931\u503c\u4fdd\u7559\u3002\"\"\"\n    for col in [\"age\", \"billing_amount\"]:\n        values = pd.to_numeric(df[col], errors=\"coerce\")\n        df = df[~(values < 0)].copy()\n    return df\n",
+      "cols_after": 6,
+      "cols_before": 6,
+      "cols_removed": 0,
+      "description": "\u522a\u9664 age \u6216 billing_amount \u5c0f\u65bc 0 \u7684\u5217\uff0c\u7f3a\u5931\u503c\u4fdd\u7559\u3002",
+      "missing_cells_after": 18,
+      "parameter": "\u522a\u9664 age \u6216 billing_amount \u5c0f\u65bc 0 \u7684\u5217\uff0c\u7f3a\u5931\u503c\u4fdd\u7559\u3002",
+      "rows_after": 214,
+      "rows_before": 226,
+      "rows_removed": 12,
+      "step": "5. \u79fb\u9664\u5e74\u9f61\u8207\u5e33\u55ae\u91d1\u984d\u7684\u8ca0\u503c",
+      "step_summary": {
+        "age": {
+          "count": 214,
+          "mean": 51.66822429906542,
+          "median": 51.0,
+          "missing_count": 0,
+          "std": 20.093145062986626
+        },
+        "billing_amount": {
+          "count": 214,
+          "mean": 33987.691261682245,
+          "median": 15845.369999999999,
+          "missing_count": 0,
+          "std": 66938.75762503874
+        },
+        "bmi": {
+          "count": 196,
+          "mean": 27.046428571428574,
+          "median": 26.799999999999997,
+          "missing_count": 18,
+          "std": 4.948860267649304
+        },
+        "stay_days": {
+          "count": 214,
+          "mean": 8.046728971962617,
+          "median": 8.0,
+          "missing_count": 0,
+          "std": 4.125685437591529
+        }
+      },
+      "title": "\u79fb\u9664\u5e74\u9f61\u8207\u5e33\u55ae\u91d1\u984d\u7684\u8ca0\u503c"
+    }
+  ],
+  "group_summary": {
+    "group_column": "department",
+    "rows": [
+      {
+        "count": 43,
+        "department": "Cardiology",
+        "max": 318000.78,
+        "mean": 31297.764651162797,
+        "median": 14769.95,
+        "min": 4342.58,
+        "missing_count": 0,
+        "n_rows": 43,
+        "total": 1345803.8800000004
+      },
+      {
+        "count": 43,
+        "department": "Neurology",
+        "max": 239519.38,
+        "mean": 19879.475348837208,
+        "median": 14548.37,
+        "min": 6121.97,
+        "missing_count": 0,
+        "n_rows": 43,
+        "total": 854817.44
+      },
+      {
+        "count": 47,
+        "department": "Oncology",
+        "max": 317227.63,
+        "mean": 44202.17829787235,
+        "median": 17076.84,
+        "min": 4783.2,
+        "missing_count": 0,
+        "n_rows": 47,
+        "total": 2077502.3800000004
+      },
+      {
+        "count": 37,
+        "department": "Orthopedics",
+        "max": 327876.66,
+        "mean": 37518.517027027025,
+        "median": 16707.6,
+        "min": 6302.98,
+        "missing_count": 0,
+        "n_rows": 37,
+        "total": 1388185.13
+      },
+      {
+        "count": 44,
+        "department": "Pediatrics",
+        "max": 327575.67,
+        "mean": 36524.024999999994,
+        "median": 19059.370000000003,
+        "min": 6838.86,
+        "missing_count": 0,
+        "n_rows": 44,
+        "total": 1607057.0999999999
+      }
+    ],
+    "value_column": "billing_amount"
+  },
+  "metadata": {
+    "columns": [
+      {
+        "missing_count": 0,
+        "n_unique": 5,
+        "name": "department",
+        "role": "categorical"
+      },
+      {
+        "missing_count": 0,
+        "n_unique": 4,
+        "name": "region",
+        "role": "categorical"
+      },
+      {
+        "missing_count": 0,
+        "n_unique": 66,
+        "name": "age",
+        "role": "numeric"
+      },
+      {
+        "missing_count": 18,
+        "n_unique": 121,
+        "name": "bmi",
+        "role": "numeric"
+      },
+      {
+        "missing_count": 0,
+        "n_unique": 18,
+        "name": "stay_days",
+        "role": "numeric"
+      },
+      {
+        "missing_count": 0,
+        "n_unique": 214,
+        "name": "billing_amount",
+        "role": "numeric"
+      }
+    ],
+    "n_cols": 6,
+    "n_rows_after": 214,
+    "n_rows_before": 281,
+    "raw_rows_exposed": 0,
+    "total_rows_removed": 67
+  },
+  "privacy_policy": {
+    "ai_blind_mode": true,
+    "raw_data_isolated": true,
+    "raw_rows_exposed": 0
+  }
+}

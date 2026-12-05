@@ -1,50 +1,113 @@
-# 3R Repeatability, Replicability, and Compose Verification Evidence
+# 3R Comparison Report: Release `v0.4.0`
 
-## Demonstrated Release Identity
+This report records the repeatability and replicability comparisons for Release `v0.4.0`, plus a check of the full stack in Docker Compose. Every output file named here is committed in this folder, so the comparisons can be re-run with the command in [Agreement rules](#agreement-rules).
 
-- **Backend Repository:** https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend
-- **Frontend Repository:** https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend (pinned tag `v2.0.0`, commit `8d248e68a4d6517080b4515f86c8eabd159d9333`)
-- **Demonstrated Release Tag:** `v0.2.0` (commit `c133d5389a9551c1165b8c10b3f1a4cf40b11dc2`)
-- **Docker Hub Release Image:** `st112024801/ai_privacy_analyzer:0.2.0`
-- **Docker Hub Digest:** `st112024801/ai_privacy_analyzer@sha256:d2b6e31e7da355d807837f71f0b5b01013bd371721b0a8781e0e4338d3b89824`
-- **Release CI Run:** https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/actions/runs/47308590823 (`test-pytest`, `test-formatting-linting`, `docker-release` all passed)
-- **Input CSV:** `tests/data/sample_dirty.csv`
-- **Input CSV SHA-256:** `7cdc746fbebb00c6d5ea0de94255a7de4c7dae2df71defff9eaf7ac6c57d56ed`
-- **Local Environment:** WSL Ubuntu-24.04, `.venv/bin/python` (`Python 3.12.3`)
+## What was compared
 
-## Declared Agreement Rules
+| Item | Value |
+| --- | --- |
+| Backend commit | `f0bec3189524328b9939525bd349d3770f4011aa` (tag `v0.4.0`) |
+| Release CI run | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/actions/runs/47514036818 (`test-pytest`, `test-formatting-linting`, `docker-release` passed) |
+| Docker Hub image | `st112024801/ai_privacy_analyzer:0.4.0` |
+| Image digest | `st112024801/ai_privacy_analyzer@sha256:0eb7571e84cdc7b0f67e558afbaa8bc5e7db7b613e740309b87188ff007b8164` |
+| Frontend used by `compose.yaml` | tag `v6.0.0`, commit `f02834201bfce59befd52ef6a219af557b1f2bbd` |
+| Input | `data/messy_hospital_billing.csv` (281 data rows, 6 columns; synthetic data, see the README) |
+| Input SHA-256 | `d650f8e58f86e535c7dc84a2d177dc711c8491d246d6cdc89910175ea97c0cf0` (the committed file) |
+| Date of the runs | 2026-12-05 (UTC) |
 
-- Dictionary keys, list lengths, element order, strings, integers, booleans, and `None`/null counts must match **exactly** (missing values remain distinct from `0`).
-- Derived floating-point statistics (`mean`, `std`, `median`) must satisfy:
-  `abs(actual - expected) <= max(1e-9, 1e-9 * abs(expected))`
+### Environments
 
-## 1. Repeatability (Local Run 1 vs. Local Run 2)
+| | Local runs | Docker runs |
+| --- | --- | --- |
+| Operating system | Windows 11 (`Windows-11-10.0.26300`) | Linux in Docker Desktop 29.10.1 (`linux/amd64`, `Linux-7.0.14-linuxkit`) |
+| Python | 3.12.13 (`.venv`, package installed with `pip install -e .`) | 3.12.16 (from the image) |
+| pandas | 3.1.2 | 3.1.2 |
+| numpy | 2.5.5 | 2.5.5 |
+
+The local and Docker runs differ in operating system and Python patch version, so the replicability comparison is across two different environments.
+
+## Agreement rules
+
+The rules are in [`src/ai_privacy_analyzer/agreement.py`](../src/ai_privacy_analyzer/agreement.py) and tested in [`tests/unit/test_agreement.py`](../tests/unit/test_agreement.py). The first file is the reference.
+
+- Keys, list lengths, list order, text, integers, booleans, raw values, and nulls must match exactly. A null never equals `0`.
+- Only derived decimals (`mean`, `std`, `median`, `total`) may differ, by at most `max(1e-9, 1e-9 * abs(expected))`.
 
 ```bash
-ai_privacy_analyzer --input tests/data/sample_dirty.csv > /tmp/local_run1.json
-ai_privacy_analyzer --input tests/data/sample_dirty.csv > /tmp/local_run2.json
+python -m ai_privacy_analyzer.agreement reference.json candidate.json
+# prints AGREE and exits 0, or lists every mismatch and exits 1
 ```
 
-- **Result:** `REPEATABILITY_BYTES_EXACT: PASS` (byte-for-byte identical JSON outputs)
-- **Observed step flow:** `[20, 18, 16, 14]`, `raw_rows_exposed = 0`
+The tool compares the parsed JSON, not the bytes, so differences in line endings do not count (see the note on line endings below).
 
-## 2. Replicability (Local Run 1 vs. Pulled Docker Hub `0.2.0` Image)
+## 1. Repeatability: local run 1 vs local run 2
 
 ```bash
-docker pull st112024801/ai_privacy_analyzer:0.2.0
-docker run --rm -v "$PWD/tests/data:/data" st112024801/ai_privacy_analyzer:0.2.0 --input /data/sample_dirty.csv > /tmp/docker_run.json
+git checkout v0.4.0
+ai_privacy_analyzer --input data/messy_hospital_billing.csv > evidence/local_run1.json
+ai_privacy_analyzer --input data/messy_hospital_billing.csv > evidence/local_run2.json
+python -m ai_privacy_analyzer.agreement evidence/local_run1.json evidence/local_run2.json
 ```
 
-- **Result:** `REPLICABILITY_STRICT_COMPARE: PASS`
-- Every key, integer count (`n_rows_before=20`, `n_rows_after=14`, `total_rows_removed=6`), missing count (`score.missing_count=1`), step order, and `None` field matched exactly; all derived floats matched within `1e-9`.
+Result: **`AGREE`** (exit 0). The two files are also byte-for-byte identical (same SHA-256, below).
 
-## 3. End-to-End Docker Compose Verification
+## 2. Replicability: local run vs the Docker Hub Release image
 
-Verified with `compose.yaml` (`backend` built from repo + `frontend` built from `https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend.git#v2.0.0` with `BACKEND_URL=http://backend:8000`; `FRONTEND_PORT=18501` used because Windows WinNAT excluded `8476-8575` on the test host):
+```bash
+docker pull st112024801/ai_privacy_analyzer@sha256:0eb7571e84cdc7b0f67e558afbaa8bc5e7db7b613e740309b87188ff007b8164
+docker run --rm -v "$PWD/data:/data:ro" \
+  st112024801/ai_privacy_analyzer@sha256:0eb7571e84cdc7b0f67e558afbaa8bc5e7db7b613e740309b87188ff007b8164 \
+  --input /data/messy_hospital_billing.csv > evidence/docker_run.json
+python -m ai_privacy_analyzer.agreement evidence/local_run1.json evidence/docker_run.json
+```
 
-- `GET http://127.0.0.1:8000/health` -> `{"status":"ok"}`
-- `GET http://127.0.0.1:8000/schema` -> `['drop_duplicates', 'max_missing_ratio', 'iqr_multiplier', 'min_value', 'max_value', 'target']`
-- `POST http://127.0.0.1:8000/predict` (`tests/data/sample_dirty.csv`) -> HTTP `200`, `n_rows_before=20`, `n_rows_after=14`, `raw_rows_exposed=0`
-- `POST http://127.0.0.1:8000/predict?iqr_multiplier=-1` -> HTTP `422`
-- `GET http://127.0.0.1:18501/_stcore/health` -> `ok`
-- Cross-container `frontend -> http://backend:8000` (`client.fetch_schema` & `client.send`) -> `http://backend:8000 True 6 True 5 0`
+Result: **`AGREE`** (exit 0). Every count, null, and derived decimal matched; no value needed the tolerance.
+
+### Output files
+
+| File | SHA-256 as written | SHA-256 with `\r\n` turned into `\n` |
+| --- | --- | --- |
+| `local_run1.json` | `79cdc6181c12184fb9fd54081b1a88b00fe7ce95a46e0826691dc2683709b1fc` | `fe7759afb820f1eca8934f234f48f2b5b9075f46487e197e0107f843997d28da` |
+| `local_run2.json` | `79cdc6181c12184fb9fd54081b1a88b00fe7ce95a46e0826691dc2683709b1fc` | `fe7759afb820f1eca8934f234f48f2b5b9075f46487e197e0107f843997d28da` |
+| `docker_run.json` | `fe7759afb820f1eca8934f234f48f2b5b9075f46487e197e0107f843997d28da` | `fe7759afb820f1eca8934f234f48f2b5b9075f46487e197e0107f843997d28da` |
+
+**Note on line endings.** On Windows, the CLI's output ends each line with `\r\n`; in the Linux container it ends each line with `\n`. That is the only difference between the local and Docker files: after turning `\r\n` into `\n`, all three files have the same SHA-256. The files are committed exactly as written (`.gitattributes` turns off line-ending conversion for `evidence/*.json` and `*.csv`), so the hashes above can be checked on any clone.
+
+### What the output says
+
+All three runs give the same result:
+
+| Step | Rows after the step |
+| --- | --- |
+| Raw input | 281 |
+| 1. Strip spaces in text columns | 281 |
+| 2. Drop duplicate rows | 231 |
+| 3. Drop rows missing 4 or more values | 226 |
+| 4. Drop rows with a negative `age` or `billing_amount` | 214 |
+
+| `department` | Rows | `billing_amount` total | Mean | Median |
+| --- | --- | --- | --- | --- |
+| Cardiology | 43 | 1,345,803.88 | 31,297.76 | 14,769.95 |
+| Neurology | 43 | 854,817.44 | 19,879.48 | 14,548.37 |
+| Oncology | 47 | 2,077,502.38 | 44,202.18 | 17,076.84 |
+| Orthopedics | 37 | 1,388,185.13 | 37,518.52 | 16,707.60 |
+| Pediatrics | 44 | 1,607,057.10 | 36,524.02 | 19,059.37 |
+
+No department has missing billing amounts after cleaning. `raw_rows_exposed` is `0`: the output contains no data rows.
+
+## 3. Full stack in Docker Compose
+
+Run from the same commit with `docker compose up --build` (backend built from this repo, frontend built from tag `v6.0.0`). Port `8000` was already in use on the test computer, so a local override file, not committed, published the backend on `127.0.0.1:18000` instead; nothing else changed.
+
+| Check | Result |
+| --- | --- |
+| `GET /health` | `{"status":"ok"}` |
+| `GET /schema` | required columns `department, region, age, bmi, stay_days, billing_amount` |
+| `POST /predict` with the full CSV | HTTP `200`; `python -m ai_privacy_analyzer.agreement evidence/local_run1.json <response>` → `AGREE` |
+| `POST /predict` with a CSV that has only `department,region` | HTTP `422`: `bad.csv: Missing required column(s): age, bmi, stay_days, billing_amount. …` |
+| Frontend `GET /_stcore/health` | `ok` |
+| Frontend container → `http://backend:8000` (`client.send`) | success; 214 rows after cleaning, `raw_rows_exposed = 0` |
+| 正式清理 page with the full CSV | table and bar chart per department, step flowchart: [`compose_clean_page.png`](compose_clean_page.png) |
+| 正式清理 page with the bad CSV | error message with HTTP `422`: [`compose_clean_page_422.png`](compose_clean_page_422.png) |
+
+So the CLI, the API, and the page all give the same result for this input.
