@@ -12,7 +12,7 @@ A Python package, command-line tool, and FastAPI service that clean a hospital b
 | Requirement | Link / Reference |
 | --- | --- |
 | **Backend Repository** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend |
-| **Frontend Repository (pinned `v2.0.0`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend (tag `v2.0.0`, commit `8d248e6`) |
+| **Frontend Repository (pinned `v6.0.0`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend (tag `v6.0.0`, used by `compose.yaml`) |
 | **Tagged Release (`v0.2.0`)** | `v0.2.0` at commit `c133d5389a9551c1165b8c10b3f1a4cf40b11dc2` |
 | **Docker Hub Image & Tags** | https://hub.docker.com/r/st112024801/ai_privacy_analyzer/tags (`0.2.0`, `latest`) |
 | **Release CI Run (`v0.2.0`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/actions/runs/47308590823 |
@@ -88,7 +88,13 @@ The CLI prints, and `POST /predict` returns, one JSON object. It never contains 
 
 ### Agreement rules for comparing outputs
 
-`src/ai_privacy_analyzer/agreement.py` compares two outputs, for example two local runs or a local run and a Docker run. Keys, counts, list order, text, raw values, and nulls must match exactly, and a null never equals `0`. Only derived decimals (`mean`, `std`, `median`, `total`) may differ, by at most `max(1e-9, 1e-9 * abs(expected))`. The tests use these rules to compare the CLI output with `tests/data/hospital_sample_expected.json`.
+`src/ai_privacy_analyzer/agreement.py` compares two outputs, for example two local runs or a local run and a Docker run. Keys, counts, list order, text, raw values, and nulls must match exactly, and a null never equals `0`. Only derived decimals (`mean`, `std`, `median`, `total`) may differ, by at most `max(1e-9, 1e-9 * abs(expected))`. The tests use these rules to compare the CLI output with `tests/data/hospital_sample_expected.json`. To compare two saved outputs:
+
+```bash
+python -m ai_privacy_analyzer.agreement reference.json candidate.json
+```
+
+It prints `AGREE` and exits `0`, or prints every mismatch and exits `1`.
 
 ## Hard Push Guardrails (for AI & Human Developers)
 
@@ -130,9 +136,9 @@ docker run --rm -v "$PWD/tests/data:/data" ai_privacy_analyzer --input /data/hos
 docker compose up --build
 ```
 
-The Docker Hub images up to `0.3.0` still contain the earlier, parameter-based pipeline; the next tagged Release will contain these cleaning steps.
+The Docker Hub images up to `0.3.0` still contain the earlier, parameter-based pipeline; `0.4.0` and later contain these cleaning steps.
 
-Inside Compose, the frontend calls the backend over `BACKEND_URL=http://backend:8000`. If Windows WinNAT reserves port `8501`, run `FRONTEND_PORT=18501 docker compose up --build` and open `http://127.0.0.1:18501`.
+Inside Compose, the frontend calls the backend over `BACKEND_URL=http://backend:8000`. The 正式清理 page needs nothing else. The studio's AI assistant and its 定稿並開 PR button also need the host bridge (`python ai_bridge.py` from the frontend repo) and the same `AI_BRIDGE_TOKEN` in `.env`; see the frontend README. If Windows WinNAT reserves port `8501`, run `FRONTEND_PORT=18501 docker compose up --build` and open `http://127.0.0.1:18501`.
 
 ## Running Tests & Quality Checks
 
