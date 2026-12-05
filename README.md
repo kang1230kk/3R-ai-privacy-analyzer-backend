@@ -94,7 +94,7 @@ The CLI prints, and `POST /predict` returns, one JSON object. It never contains 
 python -m ai_privacy_analyzer.agreement reference.json candidate.json
 ```
 
-It prints `AGREE` and exits `0`, or prints every mismatch and exits `1`.
+It prints `AGREE` and exits `0`, prints every mismatch and exits `1`, or exits `2` if a file cannot be read.
 
 ## Hard Push Guardrails (for AI & Human Developers)
 

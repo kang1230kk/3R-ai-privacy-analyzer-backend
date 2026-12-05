@@ -139,12 +139,35 @@ def test_generated_code_is_already_formatted():
 
 
 @pytest.mark.parametrize(
+    "description",
+    [
+        '請刪除 "x"',
+        '"',
+        'a """ b',
+        'ends with """',
+        "ends with a backslash \\",
+        '"quoted" ' * 20 + "\\" * 30 + '"',
+    ],
+)
+def test_quotes_and_backslashes_in_descriptions_are_escaped(description):
+    """Descriptions with quotes or backslashes still give valid, formatted code."""
+    source = render_pipeline_steps(
+        [{"op": "drop_duplicates", "description": description}]
+    )
+    assert black.format_str(source, mode=black.Mode()) == source
+    [(_, text, func)] = _load_steps(source)
+    assert text == description
+    assert " ".join(func.__doc__.split()) == " ".join(description.split())
+
+
+@pytest.mark.parametrize(
     ("pipeline", "match_text"),
     [
         ({"op": "drop_duplicates"}, "must be a list"),
         ([{"op": "eval_hack"}], "unsupported operation"),
         ([{"op": "custom_code", "code": "  "}], "has no code"),
         (["drop_duplicates"], "must be an object"),
+        ([{"op": "custom_code", "code": "df = ("}], "not valid Python"),
     ],
 )
 def test_invalid_pipelines_are_rejected(pipeline, match_text):

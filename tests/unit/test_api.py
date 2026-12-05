@@ -123,6 +123,21 @@ def test_export_returns_generated_files_without_data():
     assert "Cardiology" not in "".join(files.values())
 
 
+def test_export_accepts_a_description_ending_in_a_quote():
+    """A step description ending in a quote no longer breaks /export (was 500)."""
+    pipeline = [{"op": "drop_duplicates", "description": '請刪除 "x"'}]
+    response = client.post(
+        "/export",
+        files={"file": ("sample.csv", SAMPLE_CSV.read_bytes(), "text/csv")},
+        data={
+            "pipeline": json.dumps(pipeline, ensure_ascii=False),
+            "group_column": "department",
+            "value_column": "billing_amount",
+        },
+    )
+    assert response.status_code == 200
+
+
 @pytest.mark.parametrize(
     ("pipeline", "group_column", "value_column", "expected_detail"),
     [
