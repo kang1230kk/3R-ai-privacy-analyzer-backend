@@ -138,6 +138,18 @@ def get_step_catalog() -> list[dict[str, Any]]:
     return [dict(item) for item in STEP_CATALOG]
 
 
+def get_pipeline_steps() -> list[dict[str, str]]:
+    """Return the title, description, and source of each step in pipeline_steps.py.
+
+    This describes the fixed cleaning flow without any data, so a page can show
+    it before a CSV is uploaded.
+    """
+    return [
+        {"title": title, "description": description, "code": inspect.getsource(func)}
+        for title, description, func in STEPS
+    ]
+
+
 def _to_float_or_none(value: Any) -> float | None:
     """Convert a scalar numeric value to float, preserving missingness as None."""
     if value is None or pd.isna(value):
