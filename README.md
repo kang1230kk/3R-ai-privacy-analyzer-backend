@@ -59,7 +59,15 @@ These inputs raise `ValueError` in the package, exit with an error in the CLI, a
 
 ## Cleaning Steps
 
-`clean_private_csv(source)` in `src/ai_privacy_analyzer/ai_privacy_analyzer.py` is the one processing function: the CLI and `POST /predict` both call it, so they return the same output. It validates the CSV, then runs the steps in `src/ai_privacy_analyzer/pipeline_steps.py` in order. Their code comes from `clean_data.pipeline.json`, the pipeline designed in the studio.
+`clean_private_csv(source)` in `src/ai_privacy_analyzer/ai_privacy_analyzer.py` is the one processing function: the CLI and `POST /predict` both call it, so they return the same output. It validates the CSV against `src/ai_privacy_analyzer/dataset.py`, then runs the steps in `src/ai_privacy_analyzer/pipeline_steps.py` in order.
+
+Both files are generated from `clean_data.pipeline.json`, the pipeline designed in the studio; do not edit them by hand. To change the pipeline:
+
+1. Design the steps in the studio on a CSV (`POST /execute` accepts any CSV).
+2. Finalise them: `POST /export` checks the steps on that CSV, takes the expected columns from it, and returns the new `clean_data.pipeline.json`, `dataset.py`, and `pipeline_steps.py`. (Or edit the JSON and run `make render`.)
+3. Open a pull request with those files. If the output changes, run `make update-expected` and include `tests/data/hospital_sample_expected.json`.
+
+CI checks that the generated files match the JSON, and that the package cleans the sample CSV exactly like the studio (`tests/integration/test_pipeline_consistency.py`).
 
 1. **Strip spaces in text columns.** Values that become empty are treated as missing.
 2. **Drop duplicate rows** that are identical in every column, keeping the first. Because step 1 runs first, rows that differ only by spaces count as duplicates.
@@ -111,6 +119,7 @@ uvicorn ai_privacy_analyzer.api:app --port 8000
 - `POST /predict` -> takes an uploaded CSV (`file`), calls `clean_private_csv`, and returns the output described above; HTTP `422` on invalid input.
 - `GET /schema` -> the expected columns and the step catalog for the studio. `parameters` is an empty list, kept so that frontends up to `v5.3.2` can still read the response.
 - `POST /execute` -> used only by the studio to try out cleaning steps and data commands before they are committed to `pipeline_steps.py`. It is not part of the cleaning path.
+- `POST /export` -> takes the studio's CSV (`file`), `pipeline` (JSON), `group_column`, and `value_column`; returns the three generated files as `{"files": [{"path", "content"}]}`. It returns code and column names only, never data rows; HTTP `422` if a step fails on the CSV or a column is wrong.
 - Interactive Swagger UI: `http://127.0.0.1:8000/docs`
 
 ## Docker & Docker Compose

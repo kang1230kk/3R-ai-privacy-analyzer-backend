@@ -1,5 +1,6 @@
 """Unit tests for the FastAPI endpoints."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -90,6 +91,75 @@ def test_predict_invalid_input_returns_422(filename, content, expected_detail):
     detail = response.json()["detail"]
     assert filename in detail
     assert expected_detail in detail
+
+
+EXPORT_PIPELINE = (
+    '[{"op":"custom_code","title":"t","code":"df = df.drop_duplicates()"},'
+    '{"op":"drop_negative","target":"billing_amount"}]'
+)
+
+
+def test_export_returns_generated_files_without_data():
+    """POST /export returns the spec and both modules, and no data rows."""
+    response = client.post(
+        "/export",
+        files={"file": ("sample.csv", SAMPLE_CSV.read_bytes(), "text/csv")},
+        data={
+            "pipeline": EXPORT_PIPELINE,
+            "group_column": "department",
+            "value_column": "billing_amount",
+        },
+    )
+
+    assert response.status_code == 200
+    files = {item["path"]: item["content"] for item in response.json()["files"]}
+    assert list(files) == [
+        "clean_data.pipeline.json",
+        "src/ai_privacy_analyzer/dataset.py",
+        "src/ai_privacy_analyzer/pipeline_steps.py",
+    ]
+    assert '"group_column": "department"' in files["clean_data.pipeline.json"]
+    assert "def step_2" in files["src/ai_privacy_analyzer/pipeline_steps.py"]
+    assert "Cardiology" not in "".join(files.values())
+
+
+@pytest.mark.parametrize(
+    ("pipeline", "group_column", "value_column", "expected_detail"),
+    [
+        (
+            json.dumps(
+                [{"op": "custom_code", "title": "壞步驟", "code": "df = df['nope']"}]
+            ),
+            "department",
+            "billing_amount",
+            "Step 1 (壞步驟) failed on this CSV: KeyError",
+        ),
+        (EXPORT_PIPELINE, "nope", "billing_amount", "group_column 'nope'"),
+        (EXPORT_PIPELINE, "department", "region", "value_column 'region'"),
+        (
+            '[{"op":"custom_code","code":"import os"}]',
+            "department",
+            "age",
+            "Disallowed",
+        ),
+        ("{bad json", "department", "age", "Invalid pipeline JSON"),
+    ],
+)
+def test_export_rejects_invalid_requests(
+    pipeline, group_column, value_column, expected_detail
+):
+    """POST /export returns HTTP 422 with a clear message."""
+    response = client.post(
+        "/export",
+        files={"file": ("sample.csv", SAMPLE_CSV.read_bytes(), "text/csv")},
+        data={
+            "pipeline": pipeline,
+            "group_column": group_column,
+            "value_column": value_column,
+        },
+    )
+    assert response.status_code == 422
+    assert expected_detail in response.json()["detail"]
 
 
 def test_execute_endpoint_runs_commands_and_blocks_unsafe_code():
