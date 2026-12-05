@@ -2,6 +2,7 @@
 
 from ai_privacy_analyzer.ai_privacy_analyzer import (
     clean_private_csv,
+    get_pipeline_steps,
     get_step_catalog,
     run_clean_pipeline,
 )
@@ -15,6 +16,7 @@ __all__ = [
     "clean_private_csv",
     "execute_data_command",
     "get_dataset_contract",
+    "get_pipeline_steps",
     "get_step_catalog",
     "run_clean_pipeline",
 ]

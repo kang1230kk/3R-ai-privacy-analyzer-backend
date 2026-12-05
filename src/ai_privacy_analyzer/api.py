@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import json
+from pathlib import PurePath
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 
 from ai_privacy_analyzer import (
     __version__,
     clean_private_csv,
     execute_data_command,
     get_dataset_contract,
+    get_pipeline_steps,
     get_step_catalog,
+    run_clean_pipeline,
 )
 from ai_privacy_analyzer.render import export_pipeline
 
@@ -27,12 +30,13 @@ def health() -> dict[str, str]:
 
 @app.get("/schema")
 def schema() -> dict[str, Any]:
-    """Return the dataset contract and the exploration step catalog."""
+    """Return the dataset contract, the cleaning steps, and the step catalog."""
     return {
         # Kept empty so frontends up to v5.3.2 still read this response; the
         # cleaning parameters were replaced by the steps in pipeline_steps.py.
         "parameters": [],
         "dataset": get_dataset_contract(),
+        "pipeline_steps": get_pipeline_steps(),
         "step_catalog": get_step_catalog(),
     }
 
@@ -59,6 +63,41 @@ def predict(file: UploadFile = File(...)) -> dict:
         raise HTTPException(
             status_code=422, detail=f"{file.filename}: {error}"
         ) from error
+
+
+def _cleaned_file_name(upload_name: str | None) -> str:
+    """Name the download after the upload, e.g. bills.csv -> bills_cleaned.csv."""
+    stem = PurePath(upload_name or "data.csv").stem or "data"
+    safe = "".join(
+        ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "_" for ch in stem
+    )
+    return f"{safe}_cleaned.csv"
+
+
+@app.post("/clean-csv")
+def clean_csv(file: UploadFile = File(...)) -> Response:
+    """Clean an uploaded CSV with the same steps as /predict and return the rows.
+
+    Unlike /predict, the response contains the cleaned data rows. It is meant
+    only for the person who uploaded the file; the AI assistant never calls it.
+    """
+    try:
+        cleaned, _ = run_clean_pipeline(file.file)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422, detail=f"{file.filename}: {error}"
+        ) from error
+    return Response(
+        # convert_dtypes() writes whole-number columns with missing values as
+        # 23, not 23.0; missing values stay empty cells.
+        content=cleaned.convert_dtypes().to_csv(index=False, lineterminator="\n"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{_cleaned_file_name(file.filename)}"'
+            )
+        },
+    )
 
 
 @app.post("/execute")

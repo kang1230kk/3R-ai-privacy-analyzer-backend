@@ -79,7 +79,7 @@ Dirty values that these steps clean are not errors; the input is rejected only f
 
 ## Output
 
-The CLI prints, and `POST /predict` returns, one JSON object. It never contains raw rows (`raw_rows_exposed` is `0`).
+The CLI prints, and `POST /predict` returns, one JSON object. It never contains raw rows (`raw_rows_exposed` is `0`). To get the cleaned rows themselves, use `POST /clean-csv` (see below).
 
 - **`group_summary`**: the result table. One row per department (sorted by name) with `n_rows`, and for `billing_amount`: `count`, `missing_count`, `total`, `mean`, `median`, `min`, `max`. A department whose amounts are all missing gets `null` for the statistics, not `0`.
 - **`flowchart_steps`**: one record per step (the raw input first) with `rows_before`, `rows_removed`, `rows_after`, `missing_cells_after`, column statistics after the step, and the step's title, description, and code.
@@ -124,7 +124,8 @@ uvicorn ai_privacy_analyzer.api:app --port 8000
 
 - `GET /health` -> `{"status": "ok"}`
 - `POST /predict` -> takes an uploaded CSV (`file`), calls `clean_private_csv`, and returns the output described above; HTTP `422` on invalid input.
-- `GET /schema` -> the expected columns and the step catalog for the studio. `parameters` is an empty list, kept so that frontends up to `v5.3.2` can still read the response.
+- `POST /clean-csv` -> takes the same uploaded CSV (`file`), runs the same steps as `/predict`, and returns the cleaned rows as a CSV download (`<name>_cleaned.csv`); HTTP `422` on invalid input. Unlike `/predict`, this response contains data rows. It is only for the person who uploaded the file (the 正式清理 page's download button); the AI assistant never calls it.
+- `GET /schema` -> the expected columns, the cleaning steps (`pipeline_steps`: title, description, and source code of each step, no data), and the step catalog for the studio. `parameters` is an empty list, kept so that frontends up to `v5.3.2` can still read the response.
 - `POST /execute` -> used only by the studio to try out cleaning steps and data commands before they are committed to `pipeline_steps.py`. It is not part of the cleaning path.
 - `POST /export` -> takes the studio's CSV (`file`), `pipeline` (JSON), `group_column`, and `value_column`; returns the three generated files as `{"files": [{"path", "content"}]}`. It returns code and column names only, never data rows; HTTP `422` if a step fails on the CSV or a column is wrong.
 - Interactive Swagger UI: `http://127.0.0.1:8000/docs`

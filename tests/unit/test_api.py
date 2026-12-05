@@ -1,11 +1,14 @@
 """Unit tests for the FastAPI endpoints."""
 
+import io
 import json
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from ai_privacy_analyzer import run_clean_pipeline
 from ai_privacy_analyzer.api import app
 
 client = TestClient(app)
@@ -43,6 +46,21 @@ def test_schema_endpoint():
         "drop_negative",
         "filter_outliers_iqr",
         "filter_range",
+    ]
+
+
+def test_schema_lists_the_steps_predict_runs():
+    """GET /schema shows the cleaning flow, with no data, before any upload."""
+    listed = client.get("/schema").json()["pipeline_steps"]
+    response = client.post(
+        "/predict",
+        files={"file": ("sample.csv", SAMPLE_CSV.read_bytes(), "text/csv")},
+    )
+    ran = response.json()["flowchart_steps"][1:]
+
+    assert [set(step) for step in listed] == [{"title", "description", "code"}] * 4
+    assert [(step["title"], step["description"], step["code"]) for step in listed] == [
+        (step["title"], step["description"], step["code"]) for step in ran
     ]
 
 
@@ -91,6 +109,37 @@ def test_predict_invalid_input_returns_422(filename, content, expected_detail):
     detail = response.json()["detail"]
     assert filename in detail
     assert expected_detail in detail
+
+
+def test_clean_csv_returns_the_rows_predict_counts():
+    """POST /clean-csv returns the cleaned rows that /predict summarises."""
+    content = SAMPLE_CSV.read_bytes()
+    response = client.post(
+        "/clean-csv", files={"file": ("my bills.csv", content, "text/csv")}
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="my_bills_cleaned.csv"'
+    )
+    downloaded = pd.read_csv(io.BytesIO(response.content))
+    expected, summary = run_clean_pipeline(io.BytesIO(content))
+    assert len(downloaded) == summary["metadata"]["n_rows_after"] == 42
+    assert list(downloaded.columns) == list(expected.columns)
+    pd.testing.assert_frame_equal(
+        downloaded, expected.reset_index(drop=True), check_dtype=False
+    )
+
+
+def test_clean_csv_invalid_input_returns_422():
+    """POST /clean-csv rejects invalid CSV like /predict does."""
+    response = client.post(
+        "/clean-csv",
+        files={"file": ("bad.csv", b"department,region\nA,N\n", "text/csv")},
+    )
+    assert response.status_code == 422
+    assert "bad.csv" in response.json()["detail"]
 
 
 EXPORT_PIPELINE = (
