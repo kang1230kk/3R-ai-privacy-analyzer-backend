@@ -1,6 +1,6 @@
 # 3R AI Privacy Analyzer (Backend)
 
-A **blind, deterministic CSV data cleaning package, CLI, and FastAPI gateway**. External AI tools (Claude, Codex, Gemini CLI) can develop, test (using synthetic fixtures), and push package updates—while **real CSV files and cleaning outputs stay physically isolated** so only the human operator sees real results, inspects each cleaning step, and tunes parameters via interactive Streamlit sliders and an SVG flowchart.
+A Python package, command-line tool, and FastAPI service that clean a hospital billing CSV and summarise billing per department. A Streamlit frontend ([3R-ai-privacy-analyzer-frontend](https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend)) uploads the CSV and shows the results. The cleaning steps are designed in the frontend's studio with an AI assistant that never sees the data, then committed to this package through a reviewed pull request.
 
 ## Group Members
 
@@ -22,22 +22,65 @@ A **blind, deterministic CSV data cleaning package, CLI, and FastAPI gateway**. 
 | **3R Repeatability & Replicability Report** | [evidence/3r_comparison_report.md](evidence/3r_comparison_report.md) |
 | **Reflections & Application Plans** | [REFLECTION.md](REFLECTION.md) |
 
-## Use Case & Data Isolation Model
+## Use Case
 
-- **Who uses it & why:** Analysts working with sensitive tabular CSVs who iterate on data cleaning rules with an AI coding assistant without ever exposing real records or cleaning outputs to the AI.
-- **Physical Data Isolation:** Real private CSVs stay outside the repo / AI workspace and are uploaded only by the human operator through the local Streamlit frontend (`http://127.0.0.1:8501`) into the backend container. Committed test fixtures (`tests/data/sample_dirty.csv` and `tests/data/insurance_sample.csv`) are purely synthetic/public.
-- **Generic CSV Support:** Any valid tabular CSV with at least 2 columns, 5 rows, and 1 numeric column is supported.
+Hospital finance analysts export billing records every month, but the exports contain duplicate entries, stray spaces, missing values, and negative or extreme amounts. This tool cleans the export and summarises billing per department, so analysts can trust the data before they compare department costs or prepare a budget report.
 
-## Deterministic 4-Step Cleaning Pipeline
+**Question:** after removing invalid records, how much does each department bill in total and on average?
 
-`clean_private_csv(...)` runs four deterministic steps and preserves missing values (`NaN`/`None` are never converted to `0`):
+## Dataset
 
-1. **1. Raw Input:** Validates CSV format, structure (`>= 2` columns, `>= 5` rows, `>= 1` numeric column, no `inf`/`-inf`), and parameter bounds (`ValueError` -> HTTP `422`).
-2. **2. Deduplication (`drop_duplicates`):** Removes exact duplicate rows.
-3. **3. Missing-Ratio Filter (`max_missing_ratio`):** Drops rows whose missing-column fraction exceeds the threshold while preserving remaining nulls intact.
-4. **4. Outlier & Range Filter (`iqr_multiplier`, `min_value`, `max_value`, `target`):** Filters extreme non-null target values using `[Q1 - k*IQR, Q3 + k*IQR]` intersected with optional bounds, keeping null target rows intact.
+- **`data/messy_hospital_billing.csv`** (281 rows, 6 columns): synthetic (fake) data created by the project team to imitate a hospital billing export, with deliberate dirty values. It contains no real patients or hospital records. The instructor approved using fake data for this project. Because the team created it, no third-party licence applies.
+- **`tests/data/hospital_sample.csv`**: the first 50 data rows of that file, unchanged, used by the tests. It contains every kind of dirty value in the full file.
 
-Every step records `rows_before`, `rows_removed`, `rows_after`, `missing_cells_after`, and `step_summary` for human inspection and SVG flowchart rendering, with `raw_rows_exposed = 0`.
+### Input columns
+
+The CSV must have exactly these six columns, in any order:
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `department` | text | Hospital department, for example `Cardiology` |
+| `region` | text | Region of the patient, for example `North` |
+| `age` | number | Patient age in years |
+| `bmi` | number | Body mass index |
+| `stay_days` | number | Length of stay in days |
+| `billing_amount` | number | Amount billed for the stay |
+
+Empty cells are allowed in every column and are treated as missing values.
+
+### Rejected input
+
+These inputs raise `ValueError` in the package, exit with an error in the CLI, and return HTTP `422` from the API, with a message that names the problem:
+
+- a file that is empty or is not a readable CSV, or a header with no data rows;
+- a missing required column, or a column that is not in the table above;
+- text, `true`/`false`, or infinite values in a number column (the message gives the first bad value and its data row);
+- a cleaning step that fails on the input (the message names the step).
+
+## Cleaning Steps
+
+`clean_private_csv(source)` in `src/ai_privacy_analyzer/ai_privacy_analyzer.py` is the one processing function: the CLI and `POST /predict` both call it, so they return the same output. It validates the CSV, then runs the steps in `src/ai_privacy_analyzer/pipeline_steps.py` in order. Their code comes from `clean_data.pipeline.json`, the pipeline designed in the studio.
+
+1. **Strip spaces in text columns.** Values that become empty are treated as missing.
+2. **Drop duplicate rows** that are identical in every column, keeping the first. Because step 1 runs first, rows that differ only by spaces count as duplicates.
+3. **Drop rows missing 4 or more values.** Rows missing 3 or fewer values are kept, with their missing values still missing.
+4. **Drop rows with a negative `age` or `billing_amount`.** Rows where these values are missing are kept.
+
+Dirty values that these steps clean are not errors; the input is rejected only for the reasons listed above. Extreme but positive billing amounts are kept, because no step removes outliers.
+
+## Output
+
+The CLI prints, and `POST /predict` returns, one JSON object. It never contains raw rows (`raw_rows_exposed` is `0`).
+
+- **`group_summary`**: the result table. One row per department (sorted by name) with `n_rows`, and for `billing_amount`: `count`, `missing_count`, `total`, `mean`, `median`, `min`, `max`. A department whose amounts are all missing gets `null` for the statistics, not `0`.
+- **`flowchart_steps`**: one record per step (the raw input first) with `rows_before`, `rows_removed`, `rows_after`, `missing_cells_after`, column statistics after the step, and the step's title, description, and code.
+- **`before_summary`** and **`after_summary`**: `count`, `missing_count`, `mean`, `std`, and `median` for each number column, before and after cleaning.
+- **`metadata`**: row counts before and after cleaning, and the missing values per column after cleaning.
+- **`dataset`**: the expected columns, as in the table above.
+
+### Agreement rules for comparing outputs
+
+`src/ai_privacy_analyzer/agreement.py` compares two outputs, for example two local runs or a local run and a Docker run. Keys, counts, list order, text, raw values, and nulls must match exactly, and a null never equals `0`. Only derived decimals (`mean`, `std`, `median`, `total`) may differ, by at most `max(1e-9, 1e-9 * abs(expected))`. The tests use these rules to compare the CLI output with `tests/data/hospital_sample_expected.json`.
 
 ## Hard Push Guardrails (for AI & Human Developers)
 
@@ -53,7 +96,7 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 make install-dev
 make install-hooks
-ai_privacy_analyzer --input tests/data/sample_dirty.csv
+ai_privacy_analyzer --input tests/data/hospital_sample.csv
 ```
 
 Copy `.env.example` to `.env` if overriding local environment settings (never commit `.env`).
@@ -65,18 +108,22 @@ uvicorn ai_privacy_analyzer.api:app --port 8000
 ```
 
 - `GET /health` -> `{"status": "ok"}`
-- `GET /schema` -> dynamic parameter schema consumed by the Streamlit frontend (`drop_duplicates`, `max_missing_ratio`, `iqr_multiplier`, `min_value`, `max_value`, `target`)
-- `POST /predict` -> accepts uploaded CSV (`file`) plus cleaning parameters; returns HTTP `422` on invalid CSVs or parameters.
+- `POST /predict` -> takes an uploaded CSV (`file`), calls `clean_private_csv`, and returns the output described above; HTTP `422` on invalid input.
+- `GET /schema` -> the expected columns and the step catalog for the studio. `parameters` is an empty list, kept so that frontends up to `v5.3.2` can still read the response.
+- `POST /execute` -> used only by the studio to try out cleaning steps and data commands before they are committed to `pipeline_steps.py`. It is not part of the cleaning path.
 - Interactive Swagger UI: `http://127.0.0.1:8000/docs`
 
 ## Docker & Docker Compose
 
 ```bash
-docker run --rm -v "$PWD/tests/data:/data" st112024801/ai_privacy_analyzer:0.2.0 --input /data/sample_dirty.csv
+docker build -t ai_privacy_analyzer .
+docker run --rm -v "$PWD/tests/data:/data" ai_privacy_analyzer --input /data/hospital_sample.csv
 docker compose up --build
 ```
 
-Inside Compose, the frontend (`#v2.0.0`) calls the backend over `BACKEND_URL=http://backend:8000`. If Windows WinNAT reserves port `8501`, run `FRONTEND_PORT=18501 docker compose up --build` and open `http://127.0.0.1:18501`.
+The Docker Hub images up to `0.3.0` still contain the earlier, parameter-based pipeline; the next tagged Release will contain these cleaning steps.
+
+Inside Compose, the frontend calls the backend over `BACKEND_URL=http://backend:8000`. If Windows WinNAT reserves port `8501`, run `FRONTEND_PORT=18501 docker compose up --build` and open `http://127.0.0.1:18501`.
 
 ## Running Tests & Quality Checks
 
