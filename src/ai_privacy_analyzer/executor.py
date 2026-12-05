@@ -18,13 +18,13 @@ import pandas as pd
 
 from ai_privacy_analyzer.ai_privacy_analyzer import (
     STEP_HANDLERS,
+    _attach_step_meta,
     _build_column_metadata,
     _compute_numeric_summary,
     _load_csv,
     _numeric_columns,
     _step_record,
     _validate_dataframe,
-    run_pipeline_with_frame,
 )
 
 ALLOWED_IMPORT_MODULES: frozenset[str] = frozenset(
@@ -430,29 +430,6 @@ def _run_custom_step(frame: pd.DataFrame, code: str) -> pd.DataFrame:
     return candidate.copy()
 
 
-def _attach_step_meta(
-    record: dict[str, Any],
-    *,
-    title: str,
-    description: str,
-    code: str,
-    cols_before: int,
-    cols_after: int,
-) -> dict[str, Any]:
-    """Attach natural-language metadata, source code, and column delta to a step."""
-    record.update(
-        {
-            "title": title,
-            "description": description,
-            "code": code,
-            "cols_before": cols_before,
-            "cols_removed": cols_before - cols_after,
-            "cols_after": cols_after,
-        }
-    )
-    return record
-
-
 def _execute_one_step(
     current: pd.DataFrame, idx: int, spec: dict[str, Any]
 ) -> tuple[pd.DataFrame, dict[str, Any] | None, dict[str, Any] | None]:
@@ -565,11 +542,7 @@ def execute_data_command(
     max_rows: int = 200,
 ) -> dict[str, Any]:
     """Run cleaning pipeline (including custom_code) and optional command for humans."""
-    if pipeline is None:
-        cleaned_df, analysis = run_pipeline_with_frame(source, pipeline=None)
-        step_error = None
-    else:
-        cleaned_df, analysis, step_error = _run_flexible_pipeline(source, pipeline)
+    cleaned_df, analysis, step_error = _run_flexible_pipeline(source, pipeline or [])
 
     cleaned_preview = _frame_to_table(cleaned_df, max_rows)
     execution = (

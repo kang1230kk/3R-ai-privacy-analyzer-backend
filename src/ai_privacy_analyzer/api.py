@@ -5,14 +5,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 
 from ai_privacy_analyzer import (
-    CleaningConfig,
     __version__,
     clean_private_csv,
     execute_data_command,
-    get_parameter_schema,
+    get_dataset_contract,
     get_step_catalog,
 )
 
@@ -26,16 +25,19 @@ def health() -> dict[str, str]:
 
 
 @app.get("/schema")
-def schema() -> dict[str, list[dict[str, Any]]]:
-    """Return dynamic parameter and step catalog definitions for the frontend UI."""
+def schema() -> dict[str, Any]:
+    """Return the dataset contract and the exploration step catalog."""
     return {
-        "parameters": get_parameter_schema(),
+        # Kept empty so frontends up to v5.3.2 still read this response; the
+        # cleaning parameters were replaced by the steps in pipeline_steps.py.
+        "parameters": [],
+        "dataset": get_dataset_contract(),
         "step_catalog": get_step_catalog(),
     }
 
 
 def _parse_pipeline(raw_pipeline: str | None) -> list[dict[str, Any]] | None:
-    """Parse optional JSON pipeline list from query parameter."""
+    """Parse an optional JSON pipeline list sent by the exploration studio."""
     if raw_pipeline is None:
         return None
     try:
@@ -48,15 +50,10 @@ def _parse_pipeline(raw_pipeline: str | None) -> list[dict[str, Any]] | None:
 
 
 @app.post("/predict")
-def predict(
-    file: UploadFile = File(...),
-    config: CleaningConfig = Depends(),
-    pipeline: str | None = Query(default=None),
-) -> dict:
-    """Validate and clean an uploaded CSV, returning only safe summaries."""
+def predict(file: UploadFile = File(...)) -> dict:
+    """Clean an uploaded hospital billing CSV and return the summary as JSON."""
     try:
-        parsed_pipeline = _parse_pipeline(pipeline)
-        return clean_private_csv(file.file, config=config, pipeline=parsed_pipeline)
+        return clean_private_csv(file.file)
     except ValueError as error:
         raise HTTPException(
             status_code=422, detail=f"{file.filename}: {error}"
@@ -70,7 +67,7 @@ def execute(
     code: str | None = Form(default=None),
     max_rows: int = Form(default=200),
 ) -> dict:
-    """Run cleaning pipeline and optional data command inside isolated backend."""
+    """Try out pipeline steps and data commands in the exploration studio."""
     try:
         parsed_pipeline = _parse_pipeline(pipeline)
         return execute_data_command(

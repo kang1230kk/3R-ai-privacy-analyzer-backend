@@ -1,205 +1,151 @@
-"""Unit tests for the core deterministic blind CSV cleaning module."""
+"""Unit tests for validation, the step runner, and the result summary."""
 
 import io
 
+import pandas as pd
 import pytest
 
-from ai_privacy_analyzer import (
-    clean_private_csv,
-    get_parameter_schema,
-    get_step_catalog,
+import ai_privacy_analyzer.ai_privacy_analyzer as core
+from ai_privacy_analyzer import clean_private_csv, get_step_catalog, run_clean_pipeline
+
+HEADER = "department,region,age,bmi,stay_days,billing_amount\n"
+
+SMALL_CSV = HEADER + (
+    "Cardiology,North,50,22.5,3,1000.0\n"
+    " Cardiology ,North,50,22.5,3,1000.0\n"
+    "Cardiology,South,60,,4,3000.0\n"
+    "Oncology,,,,,\n"
+    "Oncology,East,-3,25.0,2,500.0\n"
+    "Oncology,East,40,25.0,2,-10.0\n"
+    "Neurology,West,70,30.0,5,\n"
 )
 
 
-def test_parameter_schema_structure():
-    """get_parameter_schema exposes dynamic UI controls and defaults."""
-    schema = get_parameter_schema()
-    names = [item["name"] for item in schema]
-    assert names == [
-        "drop_duplicates",
-        "max_missing_ratio",
-        "iqr_multiplier",
-        "min_value",
-        "max_value",
-        "target",
-    ]
-    by_name = {item["name"]: item for item in schema}
-    assert by_name["drop_duplicates"]["type"] == "bool"
-    assert by_name["max_missing_ratio"]["type"] == "slider"
-    assert by_name["iqr_multiplier"]["default"] == 1.5
+def _write(tmp_path, text, name="input.csv"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
-def test_cleaning_steps_and_null_preservation(tmp_path):
-    """Pipeline cleans duplicates, missing rows, and outliers while keeping NaN."""
-    csv_path = tmp_path / "dirty.csv"
-    csv_path.write_text(
-        "group,score,value\n"
-        "A,80,10\n"
-        "A,80,10\n"
-        "A,85,12\n"
-        "B,75,14\n"
-        "B,78,16\n"
-        "B,,18\n"
-        "A,,\n"
-        "B,90,500\n",
-        encoding="utf-8",
-    )
-
-    result = clean_private_csv(
-        csv_path,
-        drop_duplicates=True,
-        max_missing_ratio=0.5,
-        iqr_multiplier=1.5,
-    )
-
-    assert result["privacy_policy"] == {
-        "raw_data_isolated": True,
-        "ai_blind_mode": True,
-        "raw_rows_exposed": 0,
-    }
-    assert result["metadata"]["n_rows_before"] == 8
-    assert result["metadata"]["n_rows_after"] == 5
-    assert result["metadata"]["total_rows_removed"] == 3
-    assert result["metadata"]["raw_rows_exposed"] == 0
+def test_clean_private_csv_counts_rows_per_step(tmp_path):
+    """Each step reports rows before, removed, and after."""
+    result = clean_private_csv(_write(tmp_path, SMALL_CSV))
 
     steps = result["flowchart_steps"]
-    assert [s["rows_after"] for s in steps] == [8, 7, 6, 5]
-    assert [s["rows_removed"] for s in steps] == [0, 1, 1, 1]
-
-    # Step 4 output must preserve the remaining NaN in 'score' (not replace with 0)
-    assert steps[3]["missing_cells_after"] == 1
-    score_after = result["after_summary"]["score"]
-    assert score_after["count"] == 4
-    assert score_after["missing_count"] == 1
-    assert score_after["mean"] == pytest.approx(
-        (80 + 85 + 75 + 78) / 4, rel=1e-9, abs=1e-9
-    )
-
-    val_after = result["after_summary"]["value"]
-    assert val_after["count"] == 5
-    assert val_after["mean"] == pytest.approx(
-        (10 + 12 + 14 + 16 + 18) / 5, rel=1e-9, abs=1e-9
-    )
+    assert [s["rows_after"] for s in steps] == [7, 7, 6, 5, 3]
+    assert [s["rows_removed"] for s in steps] == [0, 0, 1, 1, 2]
+    assert steps[0]["title"] == "原始資料輸入"
+    assert "def step_1" in steps[1]["code"]
+    assert result["metadata"]["n_rows_before"] == 7
+    assert result["metadata"]["n_rows_after"] == 3
+    assert result["metadata"]["total_rows_removed"] == 4
+    assert result["metadata"]["raw_rows_exposed"] == 0
+    assert result["privacy_policy"]["raw_rows_exposed"] == 0
 
 
-def test_min_max_bounds_and_null_target_kept(tmp_path):
-    """Explicit min_value and max_value filter targets while keeping target nulls."""
-    csv_path = tmp_path / "bounds.csv"
-    csv_path.write_text(
-        "cat,val\n" "A,5\n" "A,10\n" "A,20\n" "B,30\n" "B,100\n" "B,\n",
-        encoding="utf-8",
-    )
+def test_missing_values_stay_missing(tmp_path):
+    """A kept row with a missing value is counted as missing, never as 0."""
+    result = clean_private_csv(_write(tmp_path, SMALL_CSV))
 
-    result = clean_private_csv(
-        csv_path,
-        drop_duplicates=False,
-        max_missing_ratio=1.0,
-        iqr_multiplier=10.0,
-        min_value=10.0,
-        max_value=50.0,
-    )
+    bmi = result["after_summary"]["bmi"]
+    assert bmi["count"] == 2
+    assert bmi["missing_count"] == 1
+    assert bmi["mean"] == pytest.approx(26.25, rel=1e-9, abs=1e-9)
 
-    assert result["metadata"]["n_rows_after"] == 4
-    assert result["after_summary"]["val"]["count"] == 3
-    assert result["after_summary"]["val"]["missing_count"] == 1
-    assert result["after_summary"]["val"]["mean"] == pytest.approx(
-        20.0, rel=1e-9, abs=1e-9
-    )
+    neurology = result["group_summary"]["rows"][1]
+    assert neurology["department"] == "Neurology"
+    assert neurology["count"] == 0
+    assert neurology["missing_count"] == 1
+    assert neurology["total"] is None
+    assert neurology["mean"] is None
 
 
-def test_generic_csv_arbitrary_schema_and_bytes_stream():
-    """Arbitrary CSV schemas and seekable byte streams work out of the box."""
-    raw_csv = (
-        b"city,area_sqm,price\n"
-        b"Taipei,30,1500\n"
-        b"Taipei,40,2000\n"
-        b"Tainan,50,1250\n"
-        b"Tainan,60,1500\n"
-        b"Hsinchu,35,1400\n"
-    )
-    result = clean_private_csv(io.BytesIO(raw_csv), target="price")
+def test_group_summary_per_department(tmp_path):
+    """The result table sums billing per department, sorted by name."""
+    summary = clean_private_csv(_write(tmp_path, SMALL_CSV))["group_summary"]
 
-    assert result["metadata"]["n_rows_before"] == 5
-    assert result["parameters"]["target"] == "price"
-    assert len(result["flowchart_steps"]) == 4
+    assert summary["group_column"] == "department"
+    assert summary["value_column"] == "billing_amount"
+    cardiology = summary["rows"][0]
+    assert cardiology["department"] == "Cardiology"
+    assert cardiology["n_rows"] == 2
+    assert cardiology["count"] == 2
+    assert cardiology["missing_count"] == 0
+    assert cardiology["min"] == 1000.0
+    assert cardiology["max"] == 3000.0
+    assert cardiology["total"] == pytest.approx(4000.0, rel=1e-9, abs=1e-9)
+    assert cardiology["mean"] == pytest.approx(2000.0, rel=1e-9, abs=1e-9)
+    assert cardiology["median"] == pytest.approx(2000.0, rel=1e-9, abs=1e-9)
+    assert [row["department"] for row in summary["rows"]] == [
+        "Cardiology",
+        "Neurology",
+    ]
 
 
-def test_all_missing_numeric_column_preserves_none(tmp_path):
-    """All-missing numeric columns report None rather than zero and do not crash."""
-    csv_path = tmp_path / "all_nan.csv"
-    csv_path.write_text(
-        "group,valid_num,all_missing\n"
-        "A,10,\n"
-        "A,20,\n"
-        "B,30,\n"
-        "B,40,\n"
-        "B,50,\n",
-        encoding="utf-8",
-    )
+def test_accepts_file_objects_and_any_column_order():
+    """A file object works like a path, and column order does not matter."""
+    frame = pd.read_csv(io.StringIO(SMALL_CSV))
+    reordered = frame[list(reversed(frame.columns))].to_csv(index=False)
 
-    result = clean_private_csv(csv_path, max_missing_ratio=1.0)
+    original_order = clean_private_csv(io.BytesIO(SMALL_CSV.encode("utf-8")))
+    from_reordered = clean_private_csv(io.BytesIO(reordered.encode("utf-8")))
+    assert from_reordered["group_summary"] == original_order["group_summary"]
 
-    missing_summary = result["after_summary"]["all_missing"]
-    assert missing_summary["count"] == 0
-    assert missing_summary["missing_count"] == 5
-    assert missing_summary["mean"] is None
-    assert missing_summary["std"] is None
-    assert missing_summary["median"] is None
+
+def test_run_clean_pipeline_returns_cleaned_frame(tmp_path):
+    """run_clean_pipeline also returns the cleaned DataFrame."""
+    cleaned, summary = run_clean_pipeline(_write(tmp_path, SMALL_CSV))
+    assert cleaned.shape == (3, 6)
+    assert summary["metadata"]["n_rows_after"] == 3
 
 
 @pytest.mark.parametrize(
-    "content, kwargs, match_text",
+    ("content", "match_text"),
     [
-        ("", {}, "empty"),
-        ("only_one_col\n1\n2\n3\n4\n5\n", {}, "at least 2 columns"),
-        ("a,b\n1,2\n3,4\n", {}, "at least 5 data rows"),
+        ("", "empty or missing a header"),
+        (HEADER, "no data rows"),
         (
-            "name,city\nA,Taipei\nB,Tainan\nC,Taichung\nD,Taipei\nE,Hsinchu\n",
-            {},
-            "at least one numeric column",
-        ),
-        ("cat,val\na,1\nb,inf\nc,3\nd,4\ne,5\n", {}, "infinite"),
-        ("cat,val\na,1\nb,-inf\nc,3\nd,4\ne,5\n", {}, "infinite"),
-        (
-            "cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
-            {"target": "missing_col"},
-            "not found",
+            "department,region,age,bmi,stay_days\nA,N,1,2,3\n",
+            "Missing required column\\(s\\): billing_amount",
         ),
         (
-            "cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
-            {"target": "cat"},
-            "must be numeric",
+            HEADER.strip() + ",note\nA,N,1,2,3,4,x\n",
+            "Unexpected column\\(s\\): note",
         ),
-        (
-            "cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
-            {"max_missing_ratio": 1.5},
-            "max_missing_ratio",
-        ),
-        (
-            "cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
-            {"iqr_multiplier": 0.0},
-            "iqr_multiplier",
-        ),
-        (
-            "cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
-            {"min_value": 100.0, "max_value": 10.0},
-            "min_value cannot be greater than max_value",
-        ),
+        (HEADER + "A,N,30,22,3,10\nA,N,abc,22,3,10\n", "'abc' in data row 2"),
+        (HEADER + "A,N,30,22,3,inf\n", "billing_amount' contains infinite"),
+        (HEADER + "A,N,true,22,3,10\n", "'age' must be numeric, not true/false"),
     ],
 )
-def test_invalid_inputs_raise_value_error(tmp_path, content, kwargs, match_text):
-    """Invalid CSV structures or cleaning parameters raise ValueError."""
-    bad_path = tmp_path / "bad.csv"
-    bad_path.write_text(content, encoding="utf-8")
-
+def test_invalid_inputs_raise_value_error(tmp_path, content, match_text):
+    """Invalid CSV content raises ValueError with a clear message."""
     with pytest.raises(ValueError, match=match_text):
-        clean_private_csv(bad_path, **kwargs)
+        clean_private_csv(_write(tmp_path, content))
 
 
-def test_composable_pipeline_and_empty_start(tmp_path):
-    """Composable pipeline supports empty start and ordered allowlisted ops."""
-    catalog = get_step_catalog()
-    assert [item["op"] for item in catalog] == [
+def test_failing_step_is_reported_as_value_error(tmp_path, monkeypatch):
+    """An exception inside a step becomes a ValueError naming the step."""
+
+    def broken_step(df):
+        return df["no_such_column"]
+
+    monkeypatch.setattr(core, "STEPS", (("壞步驟", "測試", broken_step),))
+    with pytest.raises(
+        ValueError, match="Cleaning step 1 \\(壞步驟\\) failed: KeyError"
+    ):
+        clean_private_csv(_write(tmp_path, SMALL_CSV))
+
+
+def test_step_must_return_a_dataframe(tmp_path, monkeypatch):
+    """A step that returns something other than a DataFrame is rejected."""
+    monkeypatch.setattr(core, "STEPS", (("回傳數字", "測試", lambda df: 1),))
+    with pytest.raises(ValueError, match="must return a DataFrame, not int"):
+        clean_private_csv(_write(tmp_path, SMALL_CSV))
+
+
+def test_step_catalog_for_exploration():
+    """The exploration studio still gets its allowlisted step catalog."""
+    assert [op["op"] for op in get_step_catalog()] == [
         "trim_whitespace",
         "drop_duplicates",
         "drop_missing_rows",
@@ -207,36 +153,3 @@ def test_composable_pipeline_and_empty_start(tmp_path):
         "filter_outliers_iqr",
         "filter_range",
     ]
-
-    csv_path = tmp_path / "composable.csv"
-    csv_path.write_text(
-        "dept,val\n"
-        "  Cardio ,10\n"
-        "Cardio,10\n"
-        "Neuro,20\n"
-        "Neuro,-5\n"
-        "Onco,30\n"
-        "Onco,500\n"
-        "Peds,\n",
-        encoding="utf-8",
-    )
-
-    empty_res = clean_private_csv(csv_path, pipeline=[])
-    assert len(empty_res["flowchart_steps"]) == 1
-    assert empty_res["metadata"]["n_rows_before"] == 7
-    assert empty_res["metadata"]["n_rows_after"] == 7
-
-    full_res = clean_private_csv(
-        csv_path,
-        pipeline=[
-            {"op": "trim_whitespace"},
-            {"op": "drop_duplicates"},
-            {"op": "drop_negative", "target": "val"},
-            {"op": "filter_outliers_iqr", "iqr_multiplier": 1.5, "target": "val"},
-            {"op": "filter_range", "min_value": 10, "max_value": 25, "target": "val"},
-        ],
-    )
-    assert [s["rows_after"] for s in full_res["flowchart_steps"]] == [7, 7, 6, 5, 4, 3]
-
-    with pytest.raises(ValueError, match="Unsupported pipeline operation"):
-        clean_private_csv(csv_path, pipeline=[{"op": "exec_code"}])

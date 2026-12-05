@@ -1,15 +1,21 @@
-"""Core deterministic CSV data cleaning module for blind AI workflows.
+"""Core CSV cleaning module for the hospital billing dataset.
 
-This module knows nothing about HTTP or Streamlit. It validates CSV inputs and
-cleaning parameters, executes either the default 4-step pipeline or an explicit
-composable pipeline of allowlisted steps, preserves missing values (NaN/None)
-without imputing zeros, and returns only safe metadata and aggregate summaries.
+This module knows nothing about HTTP or Streamlit. clean_private_csv() is the
+one processing function that the CLI and POST /predict both call: it validates
+a CSV against the dataset contract (dataset.py), runs the cleaning steps in
+pipeline_steps.py one by one, and returns a JSON-safe summary. Missing values
+stay missing (never 0), and no raw rows are returned.
+
+The STEP_CATALOG and STEP_HANDLERS below serve only the exploration studio
+(executor.py and POST /execute), where steps are tried out before they are
+committed to pipeline_steps.py.
 """
 
 from __future__ import annotations
 
+import inspect
 import math
-from dataclasses import asdict, dataclass, replace
+from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any
 
@@ -17,75 +23,23 @@ import numpy as np
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
+from ai_privacy_analyzer.dataset import (
+    GROUP_COLUMN,
+    NUMERIC_COLUMNS,
+    REQUIRED_COLUMNS,
+    VALUE_COLUMN,
+    get_dataset_contract,
+)
+from ai_privacy_analyzer.pipeline_steps import STEPS
+
 MIN_COLUMNS = 2
 MIN_ROWS = 5
 
-
-@dataclass(frozen=True)
-class CleaningConfig:
-    """Deterministic configuration parameters for the default cleaning pipeline."""
-
-    drop_duplicates: bool = True
-    max_missing_ratio: float = 0.5
-    iqr_multiplier: float = 1.5
-    min_value: float | None = None
-    max_value: float | None = None
-    target: str | None = None
-
-
-PARAMETER_SCHEMA: list[dict[str, Any]] = [
-    {
-        "name": "drop_duplicates",
-        "label": "Drop duplicate rows",
-        "type": "bool",
-        "default": True,
-        "help": "Remove exact duplicate rows before missing-ratio filtering.",
-    },
-    {
-        "name": "max_missing_ratio",
-        "label": "Max missing ratio per row",
-        "type": "slider",
-        "min": 0.0,
-        "max": 1.0,
-        "step": 0.05,
-        "default": 0.5,
-        "help": "Drop rows whose missing-column fraction exceeds this limit.",
-    },
-    {
-        "name": "iqr_multiplier",
-        "label": "IQR outlier multiplier",
-        "type": "slider",
-        "min": 0.5,
-        "max": 5.0,
-        "step": 0.1,
-        "default": 1.5,
-        "help": "Keep non-null target values within [Q1 - k*IQR, Q3 + k*IQR].",
-    },
-    {
-        "name": "min_value",
-        "label": "Min value bound (optional)",
-        "type": "number",
-        "default": None,
-        "help": "Optional lower bound on the target column.",
-    },
-    {
-        "name": "max_value",
-        "label": "Max value bound (optional)",
-        "type": "number",
-        "default": None,
-        "help": "Optional upper bound on the target column.",
-    },
-    {
-        "name": "target",
-        "label": "Target numeric column (optional)",
-        "type": "text",
-        "default": None,
-        "help": (
-            "Numeric column used for outlier filtering "
-            "(defaults to last numeric column)."
-        ),
-    },
-]
+PRIVACY_POLICY: dict[str, Any] = {
+    "raw_data_isolated": True,
+    "ai_blind_mode": True,
+    "raw_rows_exposed": 0,
+}
 
 STEP_CATALOG: list[dict[str, Any]] = [
     {
@@ -179,11 +133,6 @@ STEP_CATALOG: list[dict[str, Any]] = [
 ]
 
 
-def get_parameter_schema() -> list[dict[str, Any]]:
-    """Return parameter descriptors so the frontend can render dynamic controls."""
-    return [dict(item) for item in PARAMETER_SCHEMA]
-
-
 def get_step_catalog() -> list[dict[str, Any]]:
     """Return allowlisted composable cleaning operations for Blind AI & UI."""
     return [dict(item) for item in STEP_CATALOG]
@@ -235,29 +184,6 @@ def _numeric_columns(frame: pd.DataFrame) -> list[str]:
         for col in frame.columns
         if is_numeric_dtype(frame[col]) and not is_bool_dtype(frame[col])
     ]
-
-
-def _validate_parameters(cfg: CleaningConfig) -> None:
-    """Validate cleaning parameter bounds before touching data."""
-    if (
-        not math.isfinite(cfg.max_missing_ratio)
-        or not 0.0 <= cfg.max_missing_ratio <= 1.0
-    ):
-        raise ValueError(
-            "max_missing_ratio must be a finite number between 0.0 and 1.0."
-        )
-    if not math.isfinite(cfg.iqr_multiplier) or cfg.iqr_multiplier <= 0.0:
-        raise ValueError("iqr_multiplier must be a finite number greater than 0.")
-    if cfg.min_value is not None and not math.isfinite(cfg.min_value):
-        raise ValueError("min_value must be finite.")
-    if cfg.max_value is not None and not math.isfinite(cfg.max_value):
-        raise ValueError("max_value must be finite.")
-    if (
-        cfg.min_value is not None
-        and cfg.max_value is not None
-        and cfg.min_value > cfg.max_value
-    ):
-        raise ValueError("min_value cannot be greater than max_value.")
 
 
 def _resolve_target(
@@ -352,17 +278,34 @@ def _step_record(
     }
 
 
-def _apply_outlier_and_range_filter(
-    frame: pd.DataFrame, target_col: str, cfg: CleaningConfig
-) -> tuple[pd.DataFrame, str]:
-    """Filter target_col outliers via IQR and optional min/max while keeping nulls."""
-    param_parts = [f"target={target_col}", f"iqr_x={cfg.iqr_multiplier:.2f}"]
-    if cfg.min_value is not None:
-        param_parts.append(f"min={cfg.min_value:g}")
-    if cfg.max_value is not None:
-        param_parts.append(f"max={cfg.max_value:g}")
-    param_label = ", ".join(param_parts)
+def _attach_step_meta(
+    record: dict[str, Any],
+    *,
+    title: str,
+    description: str,
+    code: str,
+    cols_before: int,
+    cols_after: int,
+) -> dict[str, Any]:
+    """Attach natural-language metadata, source code, and column delta to a step."""
+    record.update(
+        {
+            "title": title,
+            "description": description,
+            "code": code,
+            "cols_before": cols_before,
+            "cols_removed": cols_before - cols_after,
+            "cols_after": cols_after,
+        }
+    )
+    return record
 
+
+def _apply_iqr_filter(
+    frame: pd.DataFrame, target_col: str, iqr_multiplier: float
+) -> tuple[pd.DataFrame, str]:
+    """Keep non-null target values within [Q1 - k*IQR, Q3 + k*IQR]; keep nulls."""
+    param_label = f"target={target_col}, iqr_x={iqr_multiplier:.2f}"
     series = frame[target_col]
     non_null = series.dropna()
     if non_null.empty:
@@ -371,14 +314,9 @@ def _apply_outlier_and_range_filter(
     q1 = float(non_null.quantile(0.25))
     q3 = float(non_null.quantile(0.75))
     iqr = q3 - q1
-    eff_low = q1 - cfg.iqr_multiplier * iqr
-    eff_high = q3 + cfg.iqr_multiplier * iqr
-    if cfg.min_value is not None:
-        eff_low = max(eff_low, cfg.min_value)
-    if cfg.max_value is not None:
-        eff_high = min(eff_high, cfg.max_value)
-
-    keep_mask = series.isna() | ((series >= eff_low) & (series <= eff_high))
+    low = q1 - iqr_multiplier * iqr
+    high = q3 + iqr_multiplier * iqr
+    keep_mask = series.isna() | ((series >= low) & (series <= high))
     return frame.loc[keep_mask].copy(), param_label
 
 
@@ -441,8 +379,7 @@ def _op_filter_outliers_iqr(
     iqr_mult = float(spec.get("iqr_multiplier", 1.5))
     if not math.isfinite(iqr_mult) or iqr_mult <= 0.0:
         raise ValueError("iqr_multiplier must be a finite number greater than 0.")
-    cfg = CleaningConfig(iqr_multiplier=iqr_mult, target=target_col)
-    filtered, label = _apply_outlier_and_range_filter(frame, target_col, cfg)
+    filtered, label = _apply_iqr_filter(frame, target_col, iqr_mult)
     return filtered, "IQR Outlier Filter", label
 
 
@@ -489,131 +426,159 @@ STEP_HANDLERS = {
 }
 
 
-def _run_composable_pipeline(
-    frame: pd.DataFrame,
-    numeric_cols: list[str],
-    pipeline: list[dict[str, Any]],
-) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
-    """Execute an ordered list of allowlisted pipeline operations."""
-    n_initial = int(frame.shape[0])
-    steps = [
-        _step_record("1. Raw Input", "Validated CSV", n_initial, frame, numeric_cols)
-    ]
-    current = frame.copy()
+def _validate_contract(frame: pd.DataFrame) -> None:
+    """Check the CSV against the dataset contract; raise ValueError if it fails."""
+    expected = ", ".join(REQUIRED_COLUMNS)
+    missing = [col for col in REQUIRED_COLUMNS if col not in frame.columns]
+    if missing:
+        raise ValueError(
+            f"Missing required column(s): {', '.join(missing)}. "
+            f"Expected columns: {expected}."
+        )
+    unexpected = [col for col in frame.columns if col not in REQUIRED_COLUMNS]
+    if unexpected:
+        raise ValueError(
+            f"Unexpected column(s): {', '.join(unexpected)}. "
+            f"Expected columns: {expected}."
+        )
+    if frame.shape[0] < 1:
+        raise ValueError("CSV has a header row but no data rows.")
 
-    for idx, spec in enumerate(pipeline, start=2):
-        if not isinstance(spec, dict) or spec.get("op") not in STEP_HANDLERS:
-            raise ValueError(f"Unsupported pipeline operation: {spec!r}")
-        handler = STEP_HANDLERS[spec["op"]]
-        n_before = int(current.shape[0])
-        current, title, param_label = handler(current, numeric_cols, spec)
-        steps.append(
+    for col in NUMERIC_COLUMNS:
+        series = frame[col]
+        if is_bool_dtype(series):
+            raise ValueError(f"Column '{col}' must be numeric, not true/false.")
+        if not is_numeric_dtype(series):
+            converted = pd.to_numeric(series, errors="coerce")
+            bad = series[converted.isna() & series.notna()]
+            raise ValueError(
+                f"Column '{col}' must be numeric; found {bad.iloc[0]!r} "
+                f"in data row {int(bad.index[0]) + 1}."
+            )
+        values = series.to_numpy(dtype=float, na_value=np.nan)
+        if np.isinf(values).any():
+            raise ValueError(f"Column '{col}' contains infinite values.")
+
+
+def _apply_step(
+    number: int,
+    title: str,
+    func: Callable[[pd.DataFrame], pd.DataFrame],
+    frame: pd.DataFrame,
+) -> pd.DataFrame:
+    """Run one cleaning step on a copy of frame; report any failure as ValueError."""
+    try:
+        result = func(frame.copy())
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        # Step code comes from the studio, so any exception it raises on this
+        # input is reported as invalid input (HTTP 422) naming the step.
+        raise ValueError(
+            f"Cleaning step {number} ({title}) failed: "
+            f"{type(error).__name__}: {error}"
+        ) from error
+    if not isinstance(result, pd.DataFrame):
+        raise ValueError(
+            f"Cleaning step {number} ({title}) must return a DataFrame, "
+            f"not {type(result).__name__}."
+        )
+    return result
+
+
+def _group_summary(frame: pd.DataFrame) -> dict[str, Any]:
+    """Summarise VALUE_COLUMN per GROUP_COLUMN; missing values are not zeros."""
+    rows: list[dict[str, Any]] = []
+    if GROUP_COLUMN in frame.columns and VALUE_COLUMN in frame.columns:
+        for name, group in frame.groupby(GROUP_COLUMN, dropna=False, sort=True):
+            values = group[VALUE_COLUMN]
+            non_null = values.dropna()
+            count = int(non_null.shape[0])
+            rows.append(
+                {
+                    GROUP_COLUMN: None if pd.isna(name) else str(name),
+                    "n_rows": int(group.shape[0]),
+                    "count": count,
+                    "missing_count": int(values.isna().sum()),
+                    "total": _to_float_or_none(non_null.sum()) if count else None,
+                    "mean": _to_float_or_none(non_null.mean()) if count else None,
+                    "median": (_to_float_or_none(non_null.median()) if count else None),
+                    "min": _to_float_or_none(non_null.min()) if count else None,
+                    "max": _to_float_or_none(non_null.max()) if count else None,
+                }
+            )
+    return {"group_column": GROUP_COLUMN, "value_column": VALUE_COLUMN, "rows": rows}
+
+
+def run_clean_pipeline(
+    source: str | Path | IO[bytes] | IO[str],
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Validate a CSV, run every cleaning step, and return (cleaned, summary)."""
+    frame = _load_csv(source)
+    _validate_contract(frame)
+
+    n_initial, c_initial = int(frame.shape[0]), int(frame.shape[1])
+    steps = [
+        _attach_step_meta(
             _step_record(
-                f"{idx}. {title}", param_label, n_before, current, numeric_cols
+                "1. Raw Input",
+                "Validated CSV",
+                n_initial,
+                frame,
+                _numeric_columns(frame),
+            ),
+            title="原始資料輸入",
+            description="載入原始 CSV，檢查欄位名稱與數值欄位型別。",
+            code="# 原始 CSV 資料輸入",
+            cols_before=c_initial,
+            cols_after=c_initial,
+        )
+    ]
+
+    current = frame
+    for number, (title, description, func) in enumerate(STEPS, start=1):
+        n_before, c_before = int(current.shape[0]), int(current.shape[1])
+        current = _apply_step(number, title, func, current)
+        steps.append(
+            _attach_step_meta(
+                _step_record(
+                    f"{number + 1}. {title}",
+                    description,
+                    n_before,
+                    current,
+                    _numeric_columns(current),
+                ),
+                title=title,
+                description=description,
+                code=inspect.getsource(func),
+                cols_before=c_before,
+                cols_after=int(current.shape[1]),
             )
         )
-    return current, steps
 
-
-def _run_cleaning_steps(
-    frame: pd.DataFrame,
-    numeric_cols: list[str],
-    target_col: str,
-    cfg: CleaningConfig,
-) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
-    """Run the default 4-step deterministic cleaning pipeline."""
-    n_initial = int(frame.shape[0])
-    step_1 = _step_record(
-        "1. Raw Input", "Validated CSV", n_initial, frame, numeric_cols
-    )
-
-    current = frame.drop_duplicates().copy() if cfg.drop_duplicates else frame.copy()
-    step_2 = _step_record(
-        "2. Deduplication",
-        f"drop_duplicates={cfg.drop_duplicates}",
-        n_initial,
-        current,
-        numeric_cols,
-    )
-
-    n_before_missing = int(current.shape[0])
-    missing_ratios = current.isna().sum(axis=1) / float(current.shape[1])
-    current = current.loc[missing_ratios <= cfg.max_missing_ratio].copy()
-    step_3 = _step_record(
-        "3. Missing-Ratio Filter",
-        f"max_missing_ratio={cfg.max_missing_ratio:.2f}",
-        n_before_missing,
-        current,
-        numeric_cols,
-    )
-
-    n_before_outlier = int(current.shape[0])
-    current, outlier_param = _apply_outlier_and_range_filter(current, target_col, cfg)
-    step_4 = _step_record(
-        "4. Outlier & Range Filter",
-        outlier_param,
-        n_before_outlier,
-        current,
-        numeric_cols,
-    )
-    return current, [step_1, step_2, step_3, step_4]
-
-
-def run_pipeline_with_frame(
-    source: str | Path | IO[bytes] | IO[str],
-    config: CleaningConfig | None = None,
-    pipeline: list[dict[str, Any]] | None = None,
-    **overrides: Any,
-) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Run cleaning and return both the final cleaned DataFrame and safe summary."""
-    cfg = replace(config or CleaningConfig(), **overrides)
-    if pipeline is None:
-        _validate_parameters(cfg)
-
-    frame = _load_csv(source)
-    numeric_cols, target_col = _validate_dataframe(frame, cfg.target)
-    resolved_cfg = replace(cfg, target=target_col)
-
-    if pipeline is None:
-        cleaned_frame, steps = _run_cleaning_steps(
-            frame, numeric_cols, target_col, resolved_cfg
-        )
-    else:
-        cleaned_frame, steps = _run_composable_pipeline(frame, numeric_cols, pipeline)
-
-    n_initial = int(frame.shape[0])
-    n_final = int(steps[-1]["rows_after"])
+    n_final = int(current.shape[0])
     summary = {
-        "privacy_policy": {
-            "raw_data_isolated": True,
-            "ai_blind_mode": True,
-            "raw_rows_exposed": 0,
-        },
-        "parameters": asdict(resolved_cfg),
-        "pipeline": list(pipeline) if pipeline is not None else None,
+        "privacy_policy": dict(PRIVACY_POLICY),
+        "dataset": get_dataset_contract(),
         "metadata": {
             "n_rows_before": n_initial,
             "n_rows_after": n_final,
             "total_rows_removed": n_initial - n_final,
-            "n_cols": int(frame.shape[1]),
+            "n_cols": int(current.shape[1]),
             "raw_rows_exposed": 0,
-            "columns": _build_column_metadata(frame, numeric_cols),
+            "columns": _build_column_metadata(current, _numeric_columns(current)),
         },
         "flowchart_steps": steps,
         "before_summary": steps[0]["step_summary"],
         "after_summary": steps[-1]["step_summary"],
+        "group_summary": _group_summary(current),
     }
-    return cleaned_frame, summary
+    return current, summary
 
 
-def clean_private_csv(
-    source: str | Path | IO[bytes] | IO[str],
-    config: CleaningConfig | None = None,
-    pipeline: list[dict[str, Any]] | None = None,
-    **overrides: Any,
-) -> dict[str, Any]:
-    """Validate and deterministically clean a CSV without exposing raw rows."""
-    _, summary = run_pipeline_with_frame(
-        source, config=config, pipeline=pipeline, **overrides
-    )
+def clean_private_csv(source: str | Path | IO[bytes] | IO[str]) -> dict[str, Any]:
+    """Clean a hospital billing CSV and return the JSON-safe summary.
+
+    This is the processing function behind both the CLI and POST /predict.
+    Raises ValueError with a clear message when the input is invalid.
+    """
+    _, summary = run_clean_pipeline(source)
     return summary

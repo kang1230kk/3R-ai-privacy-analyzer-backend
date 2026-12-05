@@ -1,11 +1,16 @@
 """Unit tests for the FastAPI endpoints."""
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 from ai_privacy_analyzer.api import app
 
 client = TestClient(app)
+
+SAMPLE_CSV = Path(__file__).resolve().parents[1] / "data" / "hospital_sample.csv"
+HEADER = b"department,region,age,bmi,stay_days,billing_amount\n"
 
 
 def test_health_endpoint():
@@ -16,28 +21,20 @@ def test_health_endpoint():
 
 
 def test_schema_endpoint():
-    """GET /schema exposes dynamic parameters and composable step catalog."""
+    """GET /schema exposes the dataset contract and the exploration catalog."""
     response = client.get("/schema")
     assert response.status_code == 200
     body = response.json()
-    parameters = body["parameters"]
-    names = [item["name"] for item in parameters]
-    assert names == [
-        "drop_duplicates",
-        "max_missing_ratio",
-        "iqr_multiplier",
-        "min_value",
-        "max_value",
-        "target",
+    assert body["parameters"] == []
+    assert body["dataset"]["required_columns"] == [
+        "department",
+        "region",
+        "age",
+        "bmi",
+        "stay_days",
+        "billing_amount",
     ]
-    for item in parameters:
-        assert "label" in item and item["label"]
-        assert "type" in item and item["type"] in {"bool", "slider", "number", "text"}
-        assert "default" in item
-        if item["type"] == "slider":
-            assert item["min"] < item["max"]
-            assert item["step"] > 0
-
+    assert body["dataset"]["group_column"] == "department"
     assert [op["op"] for op in body["step_catalog"]] == [
         "trim_whitespace",
         "drop_duplicates",
@@ -48,124 +45,51 @@ def test_schema_endpoint():
     ]
 
 
-def test_predict_valid_csv_with_cleaning_params():
-    """POST /predict isolates raw rows and applies requested cleaning params."""
-    csv_bytes = (
-        b"city,area,price\n"
-        b"Taipei,30,1500\n"
-        b"Taipei,30,1500\n"
-        b"Taipei,40,2000\n"
-        b"Tainan,50,1250\n"
-        b"Tainan,60,1500\n"
-        b"Hsinchu,35,1400\n"
-    )
+def test_predict_valid_csv():
+    """POST /predict cleans the sample CSV and returns the summary."""
     response = client.post(
         "/predict",
-        files={"file": ("sample.csv", csv_bytes, "text/csv")},
-        params={
-            "drop_duplicates": "true",
-            "max_missing_ratio": "0.5",
-            "iqr_multiplier": "2.0",
-            "min_value": "1300",
-            "target": "price",
-        },
+        files={"file": ("sample.csv", SAMPLE_CSV.read_bytes(), "text/csv")},
     )
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["metadata"]["n_rows_before"] == 6
-    assert payload["metadata"]["n_rows_after"] == 3
+    assert [s["rows_after"] for s in payload["flowchart_steps"]] == [
+        50,
+        50,
+        48,
+        46,
+        42,
+    ]
     assert payload["metadata"]["raw_rows_exposed"] == 0
-    assert len(payload["flowchart_steps"]) == 4
-    assert "step_summary" in payload["flowchart_steps"][0]
+    assert len(payload["group_summary"]["rows"]) == 5
 
 
 @pytest.mark.parametrize(
-    "filename, content, params, expected_detail",
+    "filename, content, expected_detail",
     [
-        ("empty.csv", b"", {}, "empty"),
-        ("small.csv", b"a,b\n1,2\n3,4\n", {}, "at least 5 data rows"),
+        ("empty.csv", b"", "empty"),
+        ("header_only.csv", HEADER, "no data rows"),
         (
-            "valid.csv",
-            b"a,b\n1,2\n3,4\n5,6\n7,8\n9,10\n",
-            {"iqr_multiplier": "-1"},
-            "iqr_multiplier",
+            "missing.csv",
+            b"department,region,age\nA,N,1\n",
+            "Missing required column(s): bmi, stay_days, billing_amount",
         ),
-        (
-            "valid.csv",
-            b"a,b\n1,2\n3,4\n5,6\n7,8\n9,10\n",
-            {"min_value": "100", "max_value": "10"},
-            "min_value cannot be greater than max_value",
-        ),
-        (
-            "valid.csv",
-            b"a,b\n1,2\n3,4\n5,6\n7,8\n9,10\n",
-            {"max_missing_ratio": "1.5"},
-            "max_missing_ratio",
-        ),
-        (
-            "valid.csv",
-            b"cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
-            {"target": "cat"},
-            "must be numeric",
-        ),
-        (
-            "valid.csv",
-            b"cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
-            {"pipeline": "{bad json"},
-            "Invalid pipeline JSON",
-        ),
-        (
-            "valid.csv",
-            b"cat,val\na,1\nb,2\nc,3\nd,4\ne,5\n",
-            {"pipeline": '[{"op":"eval_hack"}]'},
-            "Unsupported pipeline operation",
-        ),
+        ("text_age.csv", HEADER + b"A,N,old,22,3,10\n", "'old' in data row 1"),
+        ("inf.csv", HEADER + b"A,N,30,22,3,-inf\n", "infinite values"),
     ],
 )
-def test_predict_invalid_input_returns_422(filename, content, params, expected_detail):
-    """POST /predict returns HTTP 422 with a clear message on invalid CSV or params."""
+def test_predict_invalid_input_returns_422(filename, content, expected_detail):
+    """POST /predict returns HTTP 422 with a clear message on invalid CSV."""
     response = client.post(
         "/predict",
         files={"file": (filename, content, "text/csv")},
-        params=params,
     )
 
     assert response.status_code == 422
     detail = response.json()["detail"]
     assert filename in detail
     assert expected_detail in detail
-
-
-def test_predict_empty_and_composable_pipeline():
-    """POST /predict executes empty and multi-step composable pipelines."""
-    csv_bytes = b"dept,val\n" b" A ,10\n" b"A,10\n" b"B,20\n" b"B,-5\n" b"C,30\n"
-    res_empty = client.post(
-        "/predict",
-        files={"file": ("c.csv", csv_bytes, "text/csv")},
-        params={"pipeline": "[]"},
-    )
-    assert res_empty.status_code == 200
-    assert len(res_empty.json()["flowchart_steps"]) == 1
-
-    res_steps = client.post(
-        "/predict",
-        files={"file": ("c.csv", csv_bytes, "text/csv")},
-        params={
-            "pipeline": (
-                '[{"op":"trim_whitespace"},'
-                '{"op":"drop_duplicates"},'
-                '{"op":"drop_negative","target":"val"}]'
-            )
-        },
-    )
-    assert res_steps.status_code == 200
-    assert [s["rows_after"] for s in res_steps.json()["flowchart_steps"]] == [
-        5,
-        5,
-        4,
-        3,
-    ]
 
 
 def test_execute_endpoint_runs_commands_and_blocks_unsafe_code():
