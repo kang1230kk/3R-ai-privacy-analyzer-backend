@@ -14,7 +14,7 @@ A Python package, command-line tool, and FastAPI service that clean a hospital b
 | **Backend Repository** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend |
 | **Frontend Repository (pinned `v6.0.0`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend (tag `v6.0.0`, commit `f02834201bfce59befd52ef6a219af557b1f2bbd`, used by `compose.yaml`) |
 | **Demonstrated Release (`v0.4.0`)** | tag `v0.4.0` at commit `f0bec3189524328b9939525bd349d3770f4011aa` |
-| **Docker Hub Image & Tags** | https://hub.docker.com/r/st112024801/ai_privacy_analyzer/tags (`0.4.0`, `latest`; digest `sha256:0eb7571e84cdc7b0f67e558afbaa8bc5e7db7b613e740309b87188ff007b8164`) |
+| **Docker Hub Image & Tags** | https://hub.docker.com/r/st112024801/ai_privacy_analyzer/tags (`0.4.0`, `latest`; index digest `sha256:0eb7571e84cdc7b0f67e558afbaa8bc5e7db7b613e740309b87188ff007b8164`, `linux/amd64` digest `sha256:6b05737342b62ffbcbf145aeb7efb8b38b39e4bb2ae7561dd2473bb1411e20b7`) |
 | **Release CI Run (`v0.4.0`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/actions/runs/47514036818 |
 | **PR #1 (`kang1230kk` authored, `chenhuacho` reviewed, changes requested then approved)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/1 |
 | **PR #2 (`chenhuacho` authored, `kang1230kk` reviewed, changes requested then approved)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/2 |
