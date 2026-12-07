@@ -25,15 +25,18 @@ ABS_TOL = 1e-9
 REL_TOL = 1e-9
 
 
+# 判斷一個計算出來的小數是否在容許誤差 max(1e-9, 1e-9*|期望值|) 之內。
 def within_tolerance(actual: float, expected: float) -> bool:
     """Return True when a derived value agrees with its reference value."""
     return abs(actual - expected) <= max(ABS_TOL, REL_TOL * abs(expected))
 
 
+# 判斷值是不是數字（int 或 float），但排除 True/False。
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+# 逐層比對兩份 JSON 輸出，列出每一個不一致的位置與原因。
 def find_mismatches(reference: Any, candidate: Any, path: str = "$") -> list[str]:
     """Return a description of every place where candidate disagrees."""
     if isinstance(reference, dict) and isinstance(candidate, dict):
@@ -70,6 +73,7 @@ def find_mismatches(reference: Any, candidate: Any, path: str = "$") -> list[str
     return []
 
 
+# 3R 比對指令：一致就印出 AGREE（exit 0），否則列出差異（exit 1）。
 def main(argv: list[str] | None = None) -> int:
     """Compare two JSON outputs: print AGREE (exit 0) or every mismatch (exit 1)."""
     parser = argparse.ArgumentParser(

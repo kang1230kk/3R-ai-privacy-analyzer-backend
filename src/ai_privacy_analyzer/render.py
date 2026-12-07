@@ -60,11 +60,13 @@ The cleaning pipeline expects exactly these columns, in any order.
 _CATALOG_LABELS = {item["op"]: item["label"] for item in STEP_CATALOG}
 
 
+# 用 isort 和 black 排版產生的程式碼，讓它能通過 CI 的格式檢查。
 def _format(source: str) -> str:
     """Sort imports and apply black, as CI checks both."""
     return black.format_str(isort.code(source, profile="black"), mode=black.Mode())
 
 
+# 產生跳脫好引號、每行不超過長度限制的 docstring。
 def _docstring(text: str, indent: str) -> str:
     """Return a docstring wrapped to fit flake8's 88-character limit.
 
@@ -82,6 +84,7 @@ def _docstring(text: str, indent: str) -> str:
     return f'{indent}"""\n{body}\n{indent}"""\n'
 
 
+# 產生安全的字串常數，太長時拆成多段。
 def _string_literal(text: str, indent: str) -> str:
     """Return a string literal, split into short parts if it is long."""
     if len(text) <= 60:
@@ -91,6 +94,7 @@ def _string_literal(text: str, indent: str) -> str:
     return f"(\n{inner}\n{indent})"
 
 
+# 判斷自訂程式碼有沒有把結果存到 result 變數。
 def _assigns_result(tree: ast.AST) -> bool:
     return any(
         isinstance(node, ast.Name)
@@ -100,6 +104,7 @@ def _assigns_result(tree: ast.AST) -> bool:
     )
 
 
+# 檢查自訂程式碼，把 import 移到檔案最上方，產生步驟函式的內容。
 def _custom_step_body(code: str, imports: set[str]) -> list[str]:
     """Validate custom code, move its top-level imports to the module top."""
     try:
@@ -127,6 +132,7 @@ def _custom_step_body(code: str, imports: set[str]) -> list[str]:
     return [*body, "return df"]
 
 
+# 為一個步驟產生標題、說明和函式內容。
 def _step_parts(spec: Any, number: int, imports: set[str]) -> tuple[str, str, list]:
     """Return (title, description, body lines) for one pipeline step."""
     if not isinstance(spec, dict):
@@ -147,6 +153,7 @@ def _step_parts(spec: Any, number: int, imports: set[str]) -> tuple[str, str, li
     raise ValueError(f"Step {number} has an unsupported operation: {op!r}.")
 
 
+# 把清理流程 JSON 轉成 pipeline_steps.py 的原始碼。
 def render_pipeline_steps(pipeline: list[dict[str, Any]]) -> str:
     """Return the source of pipeline_steps.py for a list of pipeline steps."""
     if not isinstance(pipeline, list):
@@ -195,6 +202,7 @@ def render_pipeline_steps(pipeline: list[dict[str, Any]]) -> str:
     return _format(source)
 
 
+# 檢查資料契約是否合理（欄位不重複、分組欄位和數值欄位存在）。
 def _check_dataset(dataset: Any) -> dict[str, Any]:
     """Validate the dataset section of the pipeline spec."""
     if not isinstance(dataset, dict):
@@ -222,6 +230,7 @@ def _check_dataset(dataset: Any) -> dict[str, Any]:
     }
 
 
+# 把資料契約轉成 dataset.py 的原始碼。
 def render_dataset(dataset: dict[str, Any]) -> str:
     """Return the source of dataset.py for the dataset section of a spec."""
     checked = _check_dataset(dataset)
@@ -251,6 +260,7 @@ def render_dataset(dataset: dict[str, Any]) -> str:
     return _format(source)
 
 
+# 產生三個檔案：流程 JSON、dataset.py、pipeline_steps.py。
 def render_files(spec: dict[str, Any]) -> dict[str, str]:
     """Return {repo path: content} for the spec JSON and both generated modules."""
     if not isinstance(spec, dict):
@@ -265,6 +275,7 @@ def render_files(spec: dict[str, Any]) -> dict[str, str]:
     }
 
 
+# 先在 CSV 上實際跑過流程確認沒錯，再產生要開 PR 的檔案。
 def export_pipeline(
     source: str | Path | IO[bytes] | IO[str],
     pipeline: list[dict[str, Any]],
@@ -302,6 +313,7 @@ def export_pipeline(
     return {"files": [{"path": path, "content": text} for path, text in files.items()]}
 
 
+# make render 的指令：寫出產生的檔案，或用 --check 檢查是否已同步。
 def main(argv: list[str] | None = None) -> int:
     """Write the generated files, or with --check report files that differ."""
     parser = argparse.ArgumentParser(prog="python -m ai_privacy_analyzer.render")

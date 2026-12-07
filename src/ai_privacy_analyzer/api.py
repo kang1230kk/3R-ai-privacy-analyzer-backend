@@ -22,12 +22,14 @@ from ai_privacy_analyzer.render import export_pipeline
 app = FastAPI(title="ai_privacy_analyzer API", version=__version__)
 
 
+# GET /health：回傳 {"status": "ok"}，讓別人確認服務還活著。
 @app.get("/health")
 def health() -> dict[str, str]:
     """Report that the API is up."""
     return {"status": "ok"}
 
 
+# GET /schema：回傳需要的欄位、清理步驟和工作室可用的操作清單。
 @app.get("/schema")
 def schema() -> dict[str, Any]:
     """Return the dataset contract, the cleaning steps, and the step catalog."""
@@ -41,6 +43,7 @@ def schema() -> dict[str, Any]:
     }
 
 
+# 把表單送來的 pipeline JSON 字串轉成 list，格式錯誤就丟出 ValueError。
 def _parse_pipeline(raw_pipeline: str | None) -> list[dict[str, Any]] | None:
     """Parse an optional JSON pipeline list sent by the exploration studio."""
     if raw_pipeline is None:
@@ -54,6 +57,7 @@ def _parse_pipeline(raw_pipeline: str | None) -> list[dict[str, Any]] | None:
     return parsed
 
 
+# POST /predict：清理上傳的 CSV 並回傳摘要；輸入不合法回 HTTP 422。
 @app.post("/predict")
 def predict(file: UploadFile = File(...)) -> dict:
     """Clean an uploaded hospital billing CSV and return the summary as JSON."""
@@ -65,6 +69,7 @@ def predict(file: UploadFile = File(...)) -> dict:
         ) from error
 
 
+# 依上傳檔名產生下載檔名，例如 bills.csv -> bills_cleaned.csv。
 def _cleaned_file_name(upload_name: str | None) -> str:
     """Name the download after the upload, e.g. bills.csv -> bills_cleaned.csv."""
     stem = PurePath(upload_name or "data.csv").stem or "data"
@@ -74,6 +79,7 @@ def _cleaned_file_name(upload_name: str | None) -> str:
     return f"{safe}_cleaned.csv"
 
 
+# POST /clean-csv：用同一套步驟清理，回傳清理後的資料列 CSV 給上傳者下載。
 @app.post("/clean-csv")
 def clean_csv(file: UploadFile = File(...)) -> Response:
     """Clean an uploaded CSV with the same steps as /predict and return the rows.
@@ -100,6 +106,7 @@ def clean_csv(file: UploadFile = File(...)) -> Response:
     )
 
 
+# POST /execute：工作室試跑清理步驟和資料指令（不屬於正式清理流程）。
 @app.post("/execute")
 def execute(
     file: UploadFile = File(...),
@@ -122,6 +129,7 @@ def execute(
         ) from error
 
 
+# POST /export：把工作室定稿的流程轉成套件程式碼檔案，準備開 PR。
 @app.post("/export")
 def export(
     file: UploadFile = File(...),

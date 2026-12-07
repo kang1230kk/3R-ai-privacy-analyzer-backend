@@ -7,6 +7,7 @@ import click
 from ai_privacy_analyzer import clean_private_csv
 
 
+# CLI 入口：讀 --input 的 CSV，清理後把摘要 JSON 印出來；輸入錯誤時印出訊息並結束。
 @click.command()
 @click.option(
     "--input",
