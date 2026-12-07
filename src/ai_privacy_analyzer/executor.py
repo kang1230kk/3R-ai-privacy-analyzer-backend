@@ -51,6 +51,7 @@ ALLOWED_IMPORT_MODULES: frozenset[str] = frozenset(
 )
 
 
+# 判斷模組名稱是否在允許的白名單內（例如 pandas、numpy）。
 def _is_allowed_module_name(mod_name: str) -> bool:
     """Verify a module path uses an allowlisted top-level package without privates."""
     if not mod_name:
@@ -61,6 +62,7 @@ def _is_allowed_module_name(mod_name: str) -> bool:
     return parts[0] in ALLOWED_IMPORT_MODULES
 
 
+# 取代內建 import：執行時只允許白名單內的模組。
 def _safe_import(
     name: str,
     globals_dict: dict[str, Any] | None = None,
@@ -142,6 +144,7 @@ FORBIDDEN_NAMES = {
 PLOT_LOCK = threading.Lock()
 
 
+# 載入不需要螢幕的 matplotlib 和 seaborn，用來把圖存成 PNG。
 def _plotting_modules() -> tuple[Any, Any]:
     """Return headless matplotlib.pyplot and seaborn configured for PNG capture."""
     matplotlib.use("Agg")
@@ -152,6 +155,7 @@ def _plotting_modules() -> tuple[Any, Any]:
     return plt, sns
 
 
+# 把目前畫好的所有圖轉成 base64 PNG 字串。
 def _capture_figures(plt: Any) -> list[str]:
     """Render all open matplotlib figures into base64-encoded PNG strings."""
     images: list[str] = []
@@ -163,6 +167,7 @@ def _capture_figures(plt: Any) -> list[str]:
     return images
 
 
+# 判斷回傳值是不是圖表物件，避免把它當成文字輸出。
 def _is_plot_object(value: Any) -> bool:
     """Detect matplotlib/seaborn return objects so charts render without raw repr."""
     mod = type(value).__module__ or ""
@@ -175,6 +180,7 @@ def _is_plot_object(value: Any) -> bool:
     return False
 
 
+# 沙盒的第一道關：解析程式碼語法樹，擋掉不允許的 import、底線屬性和危險函式。
 def _validate_ast(tree: ast.AST) -> None:
     """Enforce allowlisted imports, no private/dunder attrs, and no unsafe builtins."""
     for node in ast.walk(tree):
@@ -203,6 +209,7 @@ def _validate_ast(tree: ast.AST) -> None:
             raise ValueError(f"Disallowed identifier in data command: {node.id}")
 
 
+# 把 numpy/pandas 的數值和缺值轉成可以放進 JSON 的 Python 值。
 def _json_scalar(value: Any) -> Any:
     """Convert numpy/pandas scalars and nulls to JSON-safe Python primitives."""
     result: Any
@@ -225,6 +232,7 @@ def _json_scalar(value: Any) -> Any:
     return result
 
 
+# 把 DataFrame 的前幾列轉成 JSON 表格（給人看的 Output 視窗）。
 def _frame_to_table(frame: pd.DataFrame, max_rows: int) -> dict[str, Any]:
     """Serialize a DataFrame preview into columns and JSON-safe row dicts."""
     safe_limit = max(1, min(int(max_rows), 1000))
@@ -244,6 +252,7 @@ def _frame_to_table(frame: pd.DataFrame, max_rows: int) -> dict[str, Any]:
     }
 
 
+# 把執行結果（表格、數值、文字或圖）整理成 JSON 回傳格式。
 def _format_execution_result(
     value: Any,
     stdout_text: str,
@@ -284,6 +293,7 @@ def _format_execution_result(
     return base
 
 
+# 在受限環境中執行資料指令，回傳結果給人看（不會傳給 AI）。
 def _run_user_code(
     cleaned_df: pd.DataFrame, code: str, max_rows: int
 ) -> dict[str, Any]:
@@ -356,6 +366,7 @@ def _run_user_code(
     )
 
 
+# 為內建操作產生白話說明和等價的 pandas 程式碼。
 def _builtin_step_meta(spec: dict[str, Any]) -> tuple[str, str]:
     """Return a readable description and equivalent pandas code for built-in ops."""
     op = str(spec.get("op", ""))
@@ -403,6 +414,7 @@ def _builtin_step_meta(spec: dict[str, Any]) -> tuple[str, str]:
     return mapping.get(op, ("執行資料清理步驟。", f"# op: {op}"))
 
 
+# 檢查並執行 AI 或使用者寫的自訂清理步驟，必須得到 DataFrame。
 def _run_custom_step(frame: pd.DataFrame, code: str) -> pd.DataFrame:
     """Validate AST and execute a custom pandas transformation returning a DataFrame."""
     stripped = code.strip()
@@ -430,6 +442,7 @@ def _run_custom_step(frame: pd.DataFrame, code: str) -> pd.DataFrame:
     return candidate.copy()
 
 
+# 執行一個內建或自訂步驟，回傳下一份資料、步驟紀錄和錯誤。
 def _execute_one_step(
     current: pd.DataFrame, idx: int, spec: dict[str, Any]
 ) -> tuple[pd.DataFrame, dict[str, Any] | None, dict[str, Any] | None]:
@@ -483,6 +496,7 @@ def _execute_one_step(
     return next_df, rec, None
 
 
+# 依序執行工作室的整條流程，遇到錯誤就停在那一步並回報。
 def _run_flexible_pipeline(
     source: str | Path | IO[bytes] | IO[str],
     pipeline: list[dict[str, Any]],
@@ -535,6 +549,7 @@ def _run_flexible_pipeline(
     return current, analysis, step_error
 
 
+# /execute 的主體：先跑清理流程，再執行資料指令，結果只給人看。
 def execute_data_command(
     source: str | Path | IO[bytes] | IO[str],
     pipeline: list[dict[str, Any]] | None = None,

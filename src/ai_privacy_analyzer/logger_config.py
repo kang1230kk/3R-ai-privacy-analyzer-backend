@@ -6,6 +6,7 @@ import logging
 import os
 
 
+# 設定 logging 的格式和等級（等級可用 LOGLEVEL 環境變數調整）。
 def configure_logger():
     """Configure the logger"""
     configured_logger = logging.getLogger(__name__)

@@ -133,11 +133,13 @@ STEP_CATALOG: list[dict[str, Any]] = [
 ]
 
 
+# 回傳工作室可用的內建清理操作清單（給 AI 和畫面挑選）。
 def get_step_catalog() -> list[dict[str, Any]]:
     """Return allowlisted composable cleaning operations for Blind AI & UI."""
     return [dict(item) for item in STEP_CATALOG]
 
 
+# 回傳正式清理流程每一步的標題、說明和程式碼（不含資料）。
 def get_pipeline_steps() -> list[dict[str, str]]:
     """Return the title, description, and source of each step in pipeline_steps.py.
 
@@ -150,6 +152,7 @@ def get_pipeline_steps() -> list[dict[str, str]]:
     ]
 
 
+# 把數值轉成 float，缺值或非有限數轉成 None（不會變成 0）。
 def _to_float_or_none(value: Any) -> float | None:
     """Convert a scalar numeric value to float, preserving missingness as None."""
     if value is None or pd.isna(value):
@@ -160,6 +163,7 @@ def _to_float_or_none(value: Any) -> float | None:
     return converted
 
 
+# 如果輸入是檔案物件，先把讀取位置移回開頭。
 def _reset_stream_if_needed(source: str | Path | IO[bytes] | IO[str]) -> None:
     """Rewind a seekable file-like object before reading."""
     if hasattr(source, "seek") and callable(source.seek):
@@ -169,6 +173,7 @@ def _reset_stream_if_needed(source: str | Path | IO[bytes] | IO[str]) -> None:
             pass
 
 
+# 讀取 CSV，讀不到或格式錯誤時丟出清楚的 ValueError。
 def _load_csv(source: str | Path | IO[bytes] | IO[str]) -> pd.DataFrame:
     """Load a CSV from a path or file-like object with clear ValueError messages."""
     _reset_stream_if_needed(source)
@@ -189,6 +194,7 @@ def _load_csv(source: str | Path | IO[bytes] | IO[str]) -> pd.DataFrame:
     return frame
 
 
+# 找出數值欄位（排除布林欄位）。
 def _numeric_columns(frame: pd.DataFrame) -> list[str]:
     """Return numeric column names, excluding boolean columns."""
     return [
@@ -198,6 +204,7 @@ def _numeric_columns(frame: pd.DataFrame) -> list[str]:
     ]
 
 
+# 確認指定的目標欄位存在且是數值欄位。
 def _resolve_target(
     frame: pd.DataFrame, numeric_cols: list[str], target: str | None
 ) -> str:
@@ -210,6 +217,7 @@ def _resolve_target(
     return target_col
 
 
+# 檢查工作室（/execute、/export）用的資料：欄位數、列數、目標欄位是否合理。
 def _validate_dataframe(
     frame: pd.DataFrame, target: str | None
 ) -> tuple[list[str], str]:
@@ -235,6 +243,7 @@ def _validate_dataframe(
     return numeric_cols, _resolve_target(frame, numeric_cols, target)
 
 
+# 整理每個欄位的型別與缺值數等描述資訊（不含任何一列資料）。
 def _build_column_metadata(
     frame: pd.DataFrame, numeric_cols: list[str]
 ) -> list[dict[str, Any]]:
@@ -251,6 +260,7 @@ def _build_column_metadata(
     ]
 
 
+# 計算各數值欄位的筆數、平均、標準差、中位數等統計，缺值不補。
 def _compute_numeric_summary(
     frame: pd.DataFrame, numeric_cols: list[str]
 ) -> dict[str, dict[str, int | float | None]]:
@@ -270,6 +280,7 @@ def _compute_numeric_summary(
     return summary
 
 
+# 建立流程圖上一個步驟的紀錄：清理前後筆數、刪除數和統計。
 def _step_record(
     step: str,
     parameter: str,
@@ -290,6 +301,7 @@ def _step_record(
     }
 
 
+# 在步驟紀錄上加上標題、說明、程式碼和欄位數變化。
 def _attach_step_meta(
     record: dict[str, Any],
     *,
@@ -313,6 +325,7 @@ def _attach_step_meta(
     return record
 
 
+# 用 IQR 規則刪除目標欄位的離群值，缺值保留。
 def _apply_iqr_filter(
     frame: pd.DataFrame, target_col: str, iqr_multiplier: float
 ) -> tuple[pd.DataFrame, str]:
@@ -332,6 +345,7 @@ def _apply_iqr_filter(
     return frame.loc[keep_mask].copy(), param_label
 
 
+# 內建操作：去除文字欄位前後的空白。
 def _op_trim_whitespace(
     frame: pd.DataFrame, _numeric_cols: list[str], _spec: dict[str, Any]
 ) -> tuple[pd.DataFrame, str, str]:
@@ -345,6 +359,7 @@ def _op_trim_whitespace(
     return cleaned, "Trim Whitespace", "strip leading/trailing spaces"
 
 
+# 內建操作：刪除完全相同的重複列。
 def _op_drop_duplicates(
     frame: pd.DataFrame, _numeric_cols: list[str], _spec: dict[str, Any]
 ) -> tuple[pd.DataFrame, str, str]:
@@ -352,6 +367,7 @@ def _op_drop_duplicates(
     return frame.drop_duplicates().copy(), "Deduplication", "drop_duplicates=True"
 
 
+# 內建操作：刪除缺值比例超過門檻的列。
 def _op_drop_missing_rows(
     frame: pd.DataFrame, _numeric_cols: list[str], spec: dict[str, Any]
 ) -> tuple[pd.DataFrame, str, str]:
@@ -369,6 +385,7 @@ def _op_drop_missing_rows(
     )
 
 
+# 內建操作：刪除目標欄位為負值的列，缺值保留。
 def _op_drop_negative(
     frame: pd.DataFrame, numeric_cols: list[str], spec: dict[str, Any]
 ) -> tuple[pd.DataFrame, str, str]:
@@ -383,6 +400,7 @@ def _op_drop_negative(
     )
 
 
+# 內建操作：用 IQR 倍數過濾目標欄位的離群值。
 def _op_filter_outliers_iqr(
     frame: pd.DataFrame, numeric_cols: list[str], spec: dict[str, Any]
 ) -> tuple[pd.DataFrame, str, str]:
@@ -395,6 +413,7 @@ def _op_filter_outliers_iqr(
     return filtered, "IQR Outlier Filter", label
 
 
+# 內建操作：只保留目標欄位落在指定範圍內的列，缺值保留。
 def _op_filter_range(
     frame: pd.DataFrame, numeric_cols: list[str], spec: dict[str, Any]
 ) -> tuple[pd.DataFrame, str, str]:
@@ -438,6 +457,7 @@ STEP_HANDLERS = {
 }
 
 
+# 檢查 CSV 是否符合 dataset.py 的資料契約，不符合就丟出 ValueError（API 會轉成 422）。
 def _validate_contract(frame: pd.DataFrame) -> None:
     """Check the CSV against the dataset contract; raise ValueError if it fails."""
     expected = ", ".join(REQUIRED_COLUMNS)
@@ -472,6 +492,7 @@ def _validate_contract(frame: pd.DataFrame) -> None:
             raise ValueError(f"Column '{col}' contains infinite values.")
 
 
+# 執行一個清理步驟，失敗或沒有回傳 DataFrame 時轉成清楚的 ValueError。
 def _apply_step(
     number: int,
     title: str,
@@ -496,6 +517,7 @@ def _apply_step(
     return result
 
 
+# 依科別（GROUP_COLUMN）計算帳單金額的筆數、缺值數、總和、平均、中位數。
 def _group_summary(frame: pd.DataFrame) -> dict[str, Any]:
     """Summarise VALUE_COLUMN per GROUP_COLUMN; missing values are not zeros."""
     rows: list[dict[str, Any]] = []
@@ -520,6 +542,7 @@ def _group_summary(frame: pd.DataFrame) -> dict[str, Any]:
     return {"group_column": GROUP_COLUMN, "value_column": VALUE_COLUMN, "rows": rows}
 
 
+# 核心流程：讀 CSV、檢查欄位、依序跑完所有清理步驟，回傳清理後資料和摘要。
 def run_clean_pipeline(
     source: str | Path | IO[bytes] | IO[str],
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
@@ -586,6 +609,7 @@ def run_clean_pipeline(
     return current, summary
 
 
+# CLI 和 POST /predict 共用的處理函式：只回傳摘要 JSON，不含資料列。
 def clean_private_csv(source: str | Path | IO[bytes] | IO[str]) -> dict[str, Any]:
     """Clean a hospital billing CSV and return the JSON-safe summary.
 
