@@ -12,15 +12,15 @@ A Python package, command-line tool, and FastAPI service that clean a hospital b
 | Requirement | Link / Reference |
 | --- | --- |
 | **Backend Repository** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend |
-| **Frontend Repository & Image (pinned `6.1.1`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend (tag `v6.1.1`); `compose.yaml` runs its Docker Hub image `st112024801/ai_privacy_analyzer_frontend:6.1.1` (https://hub.docker.com/r/st112024801/ai_privacy_analyzer_frontend/tags); the 3R evidence for `v0.4.0` used tag `v6.0.0`, commit `f02834201bfce59befd52ef6a219af557b1f2bbd`) |
-| **Demonstrated Release (`v0.4.0`)** | tag `v0.4.0` at commit `f0bec3189524328b9939525bd349d3770f4011aa` |
-| **Docker Hub Image & Tags** | https://hub.docker.com/r/st112024801/ai_privacy_analyzer/tags (`0.4.0`, `latest`; index digest `sha256:0eb7571e84cdc7b0f67e558afbaa8bc5e7db7b613e740309b87188ff007b8164`, `linux/amd64` digest `sha256:6b05737342b62ffbcbf145aeb7efb8b38b39e4bb2ae7561dd2473bb1411e20b7`) |
-| **Release CI Run (`v0.4.0`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/actions/runs/47514036818 |
+| **Frontend Repository & Image (pinned `6.1.1`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend (tag `v6.1.1`, commit `2fdc09b630a156a78f6842a9a8e89865d137cac2`); `compose.yaml` runs its Docker Hub image `st112024801/ai_privacy_analyzer_frontend:6.1.1` (https://hub.docker.com/r/st112024801/ai_privacy_analyzer_frontend/tags; index digest `sha256:e8db24e083834ee7896d834155bd88395b3b307cd8e504ea9ac49a930e646761`, `linux/amd64` digest `sha256:d29b03a0f4dd38f8aa745658c1cd15e1ed4cecf1d6a6a9aa2e31dcd43023d1ff`), published by https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend/actions/runs/47833893941 |
+| **Demonstrated Release (`v0.5.0`)** | tag `v0.5.0` at commit `41fdf42c91cc164f7b70ea0c51ba6e2d0eddbfca` |
+| **Docker Hub Image & Tags** | https://hub.docker.com/r/st112024801/ai_privacy_analyzer/tags (`0.5.0`, `latest`; index digest `sha256:960ba072b5679b6421264162dd04f5e0323d7084b56e77ebe98cf8ebeb89054e`, `linux/amd64` digest `sha256:a2698a22279524e2f413cee6fe898fa98afa7a704f8e084f093594c12a331edf`) |
+| **Release CI Run (`v0.5.0`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/actions/runs/47834692947 |
 | **PR #1 (`kang1230kk` authored, `chenhuacho` reviewed, changes requested then approved)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/1 |
 | **PR #2 (`chenhuacho` authored, `kang1230kk` reviewed, changes requested then approved)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/2 |
 | **PR #3 (`REFLECTION.md`)** | https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/3 |
 | **Hospital billing pipeline PRs (`kang1230kk` authored, `chenhuacho` reviewed)** | backend [#22](https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/22) (dataset), [#23](https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/23) (cleaning steps in the package), [#24](https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/24) (`/export`), [#26](https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/26) (release 0.4.0), [#27](https://github.com/kang1230kk/3R-ai-privacy-analyzer-backend/pull/27) (fix from the #24 review); frontend [#1](https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend/pull/1)–[#5](https://github.com/kang1230kk/3R-ai-privacy-analyzer-frontend/pull/5) |
-| **3R Repeatability & Replicability Report (`v0.4.0`)** | [evidence/3r_comparison_report.md](evidence/3r_comparison_report.md): local run vs local run and local run vs the `0.4.0` image both `AGREE` |
+| **3R Repeatability & Replicability Report (`v0.5.0`)** | [evidence/3r_comparison_report.md](evidence/3r_comparison_report.md): local run vs local run and local run vs the `0.5.0` image both `AGREE` |
 | **Reflections & Application Plans** | [REFLECTION.md](REFLECTION.md) |
 
 ## Use Case
